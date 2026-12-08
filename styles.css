@@ -466,11 +466,19 @@
 .gcv-popover__list {
   min-height: 0;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow-y: auto;
-  padding: 0 4px 6px;
+  padding: 6px 8px 8px;
+}
+.gcv-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .gcv-group__title {
-  padding: 8px 8px 4px;
+  padding: 10px 8px 2px;
   font-size: var(--font-smallest);
   font-weight: var(--font-semibold);
   text-transform: uppercase;
@@ -488,14 +496,15 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 1px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
   white-space: normal;
   height: auto;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: transparent;
+  padding: 9px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
   box-shadow: none;
   text-align: left;
   color: var(--text-normal);
@@ -504,6 +513,9 @@
 .gcv-option:hover,
 .gcv-option.is-selected {
   background: var(--background-modifier-hover);
+}
+.gcv-option.is-selected {
+  border-color: var(--interactive-accent);
 }
 .gcv-option__label {
   display: flex;
