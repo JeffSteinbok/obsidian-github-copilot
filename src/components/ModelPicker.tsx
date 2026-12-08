@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { labelFor, shortBadge, type ModelOption } from "../services/models";
 import { COPILOT_ICON } from "../icons";
 import { Icon } from "./Icon";
@@ -30,17 +31,53 @@ function groupOptions(options: ModelOption[], filter: string) {
 export function ModelPicker({ options, value, disabled, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
+  const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupOptions(options, filter), [options, filter]);
   const isFusion = value.startsWith("fusion:");
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (root.current?.contains(target) || popover.current?.contains(target)) return;
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const updatePosition = () => {
+      const rect = trigger.current?.getBoundingClientRect();
+      if (!rect) return;
+      const margin = 12;
+      const spaceAbove = Math.max(0, rect.top - margin);
+      const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - margin);
+      const openAbove = spaceAbove >= 240 || spaceAbove >= spaceBelow;
+      const maxHeight = Math.max(120, Math.min(420, openAbove ? spaceAbove : spaceBelow));
+      const width = Math.min(380, window.innerWidth - margin * 2);
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+      setPopoverStyle({
+        position: "fixed",
+        left,
+        width,
+        maxHeight,
+        ...(openAbove
+          ? { bottom: window.innerHeight - rect.top + 6 }
+          : { top: rect.bottom + 6 }),
+      });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
   }, [open]);
 
   const choose = (v: string) => {
@@ -52,6 +89,7 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
   return (
     <div className="gcv-picker" ref={root}>
       <button
+        ref={trigger}
         className={`gcv-chip ${isFusion ? "gcv-chip--fusion" : ""}`}
         disabled={disabled || options.length === 0}
         aria-haspopup="listbox"
@@ -63,8 +101,14 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
         <span className="gcv-chip__text">{options.length ? labelFor(value, options) : "Loading models…"}</span>
         <Icon name="chevron-down" className="gcv-chip__chev" />
       </button>
-      {open && (
-        <div className="gcv-popover" role="listbox" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      {open && createPortal(
+        <div
+          ref={popover}
+          className="gcv-popover"
+          style={popoverStyle}
+          role="listbox"
+          onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+        >
           <input
             className="gcv-popover__search"
             placeholder="Search models"
@@ -106,7 +150,8 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
             ))}
             {groups.length === 0 && <div className="gcv-empty-hint">No models match “{filter}”.</div>}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
