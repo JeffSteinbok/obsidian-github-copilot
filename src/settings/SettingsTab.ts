@@ -80,8 +80,8 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("Chat").setHeading();
 
     new Setting(containerEl)
-      .setName("Allow note edits without approval")
-      .setDesc("Let Copilot change existing notes through Obsidian without asking. Creating notes and other tools still follow their usual permission rules.")
+      .setName("Allow note changes without approval")
+      .setDesc("Let Copilot create, edit and append to Markdown notes through Obsidian without asking. Raw file writes, shell commands and other tools still ask.")
       .addToggle((toggle) =>
         toggle.setValue(settings.allowNoteEditsWithoutApproval).onChange(async (value) => {
           await this.plugin.updateSettings({ allowNoteEditsWithoutApproval: value });
