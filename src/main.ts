@@ -1,4 +1,5 @@
 import { Plugin, type WorkspaceLeaf } from "obsidian";
+import { COPILOT_ICON, registerIcons } from "./icons";
 import { CopilotService } from "./services/CopilotService";
 import { CopilotVaultSettingTab } from "./settings/SettingsTab";
 import { createChatStore, type ChatStore } from "./store/chatStore";
@@ -11,6 +12,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   service!: CopilotService;
 
   async onload(): Promise<void> {
+    registerIcons();
     this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) ?? {}) };
     this.store = createChatStore({ model: this.settings.model, mode: this.settings.mode });
     this.service = new CopilotService(this.app, this.store, () => this.settings);
@@ -28,7 +30,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
         }),
     );
 
-    this.addRibbonIcon("sparkles", "Open Copilot", () => void this.activateView());
+    this.addRibbonIcon(COPILOT_ICON, "Open Copilot", () => void this.activateView());
     this.addCommand({ id: "open-chat", name: "Open chat", callback: () => void this.activateView() });
     this.addCommand({
       id: "new-chat",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMode } from "../types/settings";
 import { ChatInput } from "./ChatInput";
+import { COPILOT_ICON } from "../icons";
 import { Icon } from "./Icon";
 import { MessageBubble } from "./MessageBubble";
 import { ModelPicker } from "./ModelPicker";
@@ -95,7 +96,7 @@ export function ChatPanel() {
         {empty ? (
           <div className="gcv-welcome">
             <div className="gcv-welcome__logo">
-              <Icon name="sparkles" />
+              <Icon name={COPILOT_ICON} />
             </div>
             <h3>How can I help with your vault?</h3>
             <p>

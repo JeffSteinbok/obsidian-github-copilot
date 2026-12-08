@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChatPanel } from "../components/ChatPanel";
 import { PluginContext, type PluginContextValue } from "../components/context";
+import { COPILOT_ICON } from "../icons";
 import { VIEW_TYPE_COPILOT_VAULT } from "../types/settings";
 
 export class ChatView extends ItemView {
@@ -21,7 +22,7 @@ export class ChatView extends ItemView {
   }
 
   getIcon(): string {
-    return "sparkles";
+    return COPILOT_ICON;
   }
 
   async onOpen(): Promise<void> {

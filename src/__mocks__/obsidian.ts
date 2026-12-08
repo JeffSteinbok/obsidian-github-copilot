@@ -26,6 +26,7 @@ export class FileSystemAdapter {
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 export const setIcon = vi.fn();
+export const addIcon = vi.fn();
 export const MarkdownRenderer = { render: vi.fn(async (_app: unknown, md: string, el: HTMLElement) => void (el.textContent = md)) };
 export class Notice {
   constructor(public message?: string) {}
