@@ -2,7 +2,7 @@
   "id": "github-copilot-vault",
   "name": "GitHub Copilot Vault",
   "version": "0.1.0",
-  "minAppVersion": "1.5.0",
+  "minAppVersion": "1.15.1",
   "description": "Chat with GitHub Copilot in a sidebar. Ask questions about your notes, let the agent work in your vault, and use Copilot Fusion.",
   "author": "jeffstei",
   "authorUrl": "https://github.com/JeffSteinbok",

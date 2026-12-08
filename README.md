@@ -15,8 +15,9 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 ## Requirements
 
-- Obsidian desktop 1.5+
+- Obsidian 1.15.1 or later on desktop. Obsidian Mobile is not supported.
 - [GitHub Copilot CLI](https://github.com/github/copilot-cli) installed and signed in (`copilot` then `/login`)
+- On Windows, use the native `copilot.exe` (for example, from WinGet), not an npm `copilot.cmd` shim. If auto-detection fails, set the full executable path under **Settings → GitHub Copilot Vault → Copilot CLI path**. Windows has not been verified end-to-end.
 
 ## Install
 
