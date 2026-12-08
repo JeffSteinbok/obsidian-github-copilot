@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semantic version increment
+        type: choice
+        required: true
+        default: patch
+        options: [patch, minor, major]
+
+permissions:
+  contents: read
+
+# Stable versions share one tag namespace across branches.
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # PAT_TOKEN is optional; it is only needed if branch rules block GITHUB_TOKEN pushes.
+          token: ${{ secrets.PAT_TOKEN || github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Bump plugin version and build release assets
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          case "$BUMP" in patch|minor|major) ;; *) exit 1 ;; esac
+          npm version "$BUMP" --no-git-tag-version
+          node scripts/sync-beta-manifest.mjs
+          npm run build
+          VERSION=$(node -p 'require("./manifest.json").version')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Attest build artifacts
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+      - name: Push version commit and tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          base_commit=$(git rev-parse HEAD)
+          git add package.json package-lock.json manifest.json manifest-beta.json versions.json
+          git commit -m "chore: release $VERSION"
+          git tag "$VERSION"
+          # The lease rejects the push if main moved after checkout.
+          git push --atomic --no-follow-tags \
+            --force-with-lease="refs/heads/main:$base_commit" \
+            origin HEAD:refs/heads/main "refs/tags/$VERSION"
+      - name: Publish plugin assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "$VERSION" --verify-tag --generate-notes --title "$VERSION" main.js manifest.json styles.css

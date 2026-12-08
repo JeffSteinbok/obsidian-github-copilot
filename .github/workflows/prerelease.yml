@@ -1,0 +1,83 @@
+name: Pre-release (BRAT beta)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Beta version increment
+        type: choice
+        required: true
+        default: patch-beta
+        options: [patch-beta, minor-beta, major-beta]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # PAT_TOKEN is optional; it is only needed if branch rules block GITHUB_TOKEN pushes.
+          token: ${{ secrets.PAT_TOKEN || github.token }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Bump beta version and build release assets
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node scripts/next-beta-version.mjs "$BUMP")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          npm run build
+          # BRAT reads manifest.json from the release assets, so ship the beta manifest.
+          mkdir -p "$RUNNER_TEMP/assets"
+          cp main.js styles.css "$RUNNER_TEMP/assets/"
+          cp manifest-beta.json "$RUNNER_TEMP/assets/manifest.json"
+      - name: Attest build artifacts
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/main.js
+            ${{ runner.temp }}/assets/manifest.json
+            ${{ runner.temp }}/assets/styles.css
+      - name: Push beta manifest commit and tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          base_commit=$(git rev-parse HEAD)
+          git add manifest-beta.json
+          git commit -m "chore: beta pre-release $VERSION"
+          git tag "$VERSION"
+          git push --atomic --no-follow-tags \
+            --force-with-lease="refs/heads/main:$base_commit" \
+            origin HEAD:refs/heads/main "refs/tags/$VERSION"
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/assets"
+          gh release create "$VERSION" --verify-tag --prerelease --generate-notes \
+            --title "Beta $VERSION" main.js manifest.json styles.css
