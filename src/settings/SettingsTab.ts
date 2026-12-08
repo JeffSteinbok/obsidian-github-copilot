@@ -1,7 +1,7 @@
 import { PluginSettingTab, Setting, type App } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
 import { resolveCliPath } from "../services/cliPath";
-import { labelFor } from "../services/models";
+import { FALLBACK_MODEL_OPTIONS, labelFor } from "../services/models";
 
 export class CopilotVaultSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: GitHubCopilotVaultPlugin) {
@@ -73,8 +73,9 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
       .setDesc("Includes Copilot Fusion tiers. You can also switch from the chat panel.")
       .addDropdown((dd) => {
         dd.addOption("", "Default");
-        for (const o of state.models) dd.addOption(o.value, o.label);
-        if (settings.model && !state.models.some((o) => o.value === settings.model)) dd.addOption(settings.model, labelFor(settings.model, []));
+        const models = state.models.length ? state.models : FALLBACK_MODEL_OPTIONS;
+        for (const o of models) dd.addOption(o.value, o.label);
+        if (settings.model && !models.some((o) => o.value === settings.model)) dd.addOption(settings.model, labelFor(settings.model, []));
         dd.setValue(settings.model).onChange(async (value) => {
           await this.plugin.updateSettings({ model: value });
           await this.plugin.service.setModel(value);

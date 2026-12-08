@@ -89,6 +89,14 @@ export function buildModelOptions(catalog: RawCatalog, now = new Date()): ModelO
   return options;
 }
 
+/** Options shown before the live catalog has loaded, so Fusion is always selectable. */
+export const FALLBACK_MODEL_OPTIONS: ModelOption[] = [
+  { value: "fusion:standard", label: "Copilot Fusion · Standard", group: "fusion" },
+  { value: "fusion:high", label: "Copilot Fusion · High", group: "fusion" },
+  { value: "fusion:max", label: "Copilot Fusion · Max", group: "fusion" },
+  { value: "auto", label: "Auto", group: "auto" },
+];
+
 export function toSessionChoice(value: string): SessionModelChoice {
   if (!value) return {};
   if (value.startsWith("fusion:")) {
