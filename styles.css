@@ -1,0 +1,592 @@
+/* GitHub Copilot Vault — all selectors are prefixed with .gcv- and use Obsidian theme variables. */
+
+.gcv-root {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.gcv-panel {
+  --gcv-radius: 10px;
+  --gcv-fusion-a: #8b5cf6;
+  --gcv-fusion-b: #ec4899;
+  --gcv-fusion-gradient: linear-gradient(135deg, var(--gcv-fusion-a), var(--gcv-fusion-b));
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+
+.gcv-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.gcv-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Header */
+.gcv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.gcv-header__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-medium);
+}
+.gcv-header__actions {
+  display: flex;
+  gap: 2px;
+}
+.gcv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.gcv-dot--ready {
+  background: var(--color-green);
+}
+.gcv-dot--starting {
+  background: var(--color-yellow);
+  animation: gcv-pulse 1.2s ease-in-out infinite;
+}
+.gcv-dot--error {
+  background: var(--color-red);
+}
+
+/* Banners */
+.gcv-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-radius: var(--gcv-radius);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+.gcv-banner--error {
+  background: rgba(var(--color-red-rgb), 0.1);
+  color: var(--text-normal);
+  border: 1px solid rgba(var(--color-red-rgb), 0.35);
+}
+.gcv-banner--error > .gcv-icon {
+  color: var(--color-red);
+}
+.gcv-banner__text {
+  flex: 1;
+  white-space: pre-wrap;
+}
+
+/* Messages */
+.gcv-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gcv-msg {
+  max-width: 100%;
+  line-height: 1.55;
+  user-select: text;
+}
+.gcv-msg--user {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gcv-msg--assistant {
+  align-self: stretch;
+}
+.gcv-msg--error {
+  padding: 8px 12px;
+  border-radius: var(--gcv-radius);
+  border: 1px solid rgba(var(--color-red-rgb), 0.35);
+  background: rgba(var(--color-red-rgb), 0.08);
+}
+.gcv-msg--notice {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.gcv-markdown > :first-child {
+  margin-top: 0;
+}
+.gcv-markdown > :last-child {
+  margin-bottom: 0;
+}
+.gcv-markdown pre {
+  border-radius: 8px;
+}
+
+.gcv-msg__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.gcv-msg:hover .gcv-msg__actions,
+.gcv-msg__actions:focus-within {
+  opacity: 1;
+}
+.gcv-msg__model {
+  margin-right: auto;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+/* Reasoning + tools */
+.gcv-reasoning,
+.gcv-tool {
+  margin: 0 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+.gcv-reasoning > summary,
+.gcv-tool > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  list-style: none;
+}
+.gcv-reasoning > summary::-webkit-details-marker,
+.gcv-tool > summary::-webkit-details-marker {
+  display: none;
+}
+.gcv-reasoning > summary:hover,
+.gcv-tool > summary:hover {
+  color: var(--text-normal);
+}
+.gcv-reasoning__body {
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.gcv-tools {
+  display: flex;
+  flex-direction: column;
+}
+.gcv-tool__label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gcv-tool--done > summary .gcv-icon {
+  color: var(--color-green);
+}
+.gcv-tool--failed > summary .gcv-icon {
+  color: var(--color-red);
+}
+.gcv-tool__pre {
+  margin: 0;
+  padding: 6px 10px;
+  max-height: 220px;
+  overflow: auto;
+  font-size: var(--font-smallest);
+  border-top: 1px solid var(--background-modifier-border);
+  background: transparent;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gcv-tool__result {
+  color: var(--text-muted);
+}
+
+.gcv-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.gcv-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.gcv-dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  animation: gcv-bounce 1.2s infinite ease-in-out;
+}
+.gcv-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.gcv-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Permission */
+.gcv-permission {
+  padding: 10px 12px;
+  border-radius: var(--gcv-radius);
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-primary-alt);
+  box-shadow: var(--shadow-s);
+}
+.gcv-permission__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--font-semibold);
+}
+.gcv-permission__detail {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  max-height: 200px;
+  overflow: auto;
+  border-radius: 6px;
+  font-size: var(--font-smallest);
+  background: var(--background-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gcv-permission__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* Welcome */
+.gcv-welcome {
+  margin: auto 0;
+  padding: 16px 4px;
+  text-align: center;
+}
+.gcv-welcome__logo {
+  display: inline-flex;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--gcv-fusion-gradient);
+  color: white;
+  box-shadow: 0 6px 20px rgba(139, 92, 246, 0.3);
+}
+.gcv-welcome__logo svg {
+  width: 26px;
+  height: 26px;
+}
+.gcv-welcome h3 {
+  margin: 12px 0 4px;
+}
+.gcv-welcome p {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+}
+.gcv-suggestions {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+.gcv-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: none;
+  color: var(--text-muted);
+  white-space: normal;
+  text-align: left;
+}
+.gcv-suggestion:hover {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+}
+
+/* Composer */
+.gcv-composer {
+  margin: 8px 12px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary-alt);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.gcv-composer:focus-within {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px rgba(var(--interactive-accent-rgb, 124, 58, 237), 0.15);
+}
+.gcv-composer__input {
+  width: 100%;
+  resize: none;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 10px 12px 4px;
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  max-height: 240px;
+}
+.gcv-composer__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+.gcv-composer__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gcv-send {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  flex-shrink: 0;
+}
+.gcv-send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.gcv-send--stop {
+  background: var(--text-normal);
+  color: var(--background-primary);
+}
+.gcv-send--stop svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+/* Chips, toggles */
+.gcv-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+}
+.gcv-segmented > button {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.gcv-segmented > button.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: var(--shadow-s);
+}
+
+.gcv-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  max-width: 190px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.gcv-chip:hover:not(:disabled) {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.gcv-chip .gcv-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.gcv-chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gcv-chip--fusion {
+  border-color: transparent;
+  background: linear-gradient(var(--background-primary-alt), var(--background-primary-alt)) padding-box,
+    var(--gcv-fusion-gradient) border-box;
+  border: 1px solid transparent;
+  color: var(--text-normal);
+}
+.gcv-chip--fusion > .gcv-icon:first-child {
+  color: var(--gcv-fusion-a);
+}
+.gcv-chip--toggle.is-on {
+  color: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+/* Model picker */
+.gcv-picker {
+  position: relative;
+}
+.gcv-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: var(--layer-popover);
+  width: 280px;
+  max-height: 380px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--gcv-radius);
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-l);
+  overflow: hidden;
+}
+.gcv-popover__search {
+  margin: 8px;
+  width: calc(100% - 16px);
+}
+.gcv-popover__list {
+  overflow-y: auto;
+  padding: 0 4px 6px;
+}
+.gcv-group__title {
+  padding: 8px 8px 4px;
+  font-size: var(--font-smallest);
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-faint);
+}
+.gcv-group--fusion .gcv-group__title {
+  background: var(--gcv-fusion-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.gcv-option {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  height: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+.gcv-option:hover,
+.gcv-option.is-selected {
+  background: var(--background-modifier-hover);
+}
+.gcv-option__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gcv-option__check {
+  color: var(--interactive-accent);
+}
+.gcv-option__desc {
+  grid-column: 1;
+  font-size: var(--font-smallest);
+  color: var(--text-muted);
+}
+.gcv-option__badge {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: var(--font-smallest);
+  font-weight: var(--font-semibold);
+  color: white;
+  background: var(--gcv-fusion-gradient);
+  white-space: nowrap;
+}
+.gcv-empty-hint {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Settings */
+.gcv-settings-status {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+.gcv-settings-textarea {
+  width: 100%;
+  min-width: 260px;
+}
+
+/* Animations */
+.gcv-spin {
+  animation: gcv-rotate 1s linear infinite;
+}
+@keyframes gcv-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes gcv-bounce {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes gcv-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gcv-spin,
+  .gcv-dots > span,
+  .gcv-dot--starting {
+    animation: none;
+  }
+}
