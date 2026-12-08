@@ -6,7 +6,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 ## Features
 
 - **Copilot Fusion** — pick Fusion Standard, High or Max (plus Auto and every model your plan allows) from the model picker.
-- **Ask / Agent modes** — Ask can only read and search notes; Agent can create and edit notes, and asks before every change.
+- **Agent chat** — Copilot can read, search, create and edit notes, and asks before every change.
 - **Vault-native tools** — search (titles, headings, tags, aliases, then content), read, list, create, find/replace edit and append, all through Obsidian's vault API. `.obsidian/` and paths outside the vault are blocked.
 - **Inline approvals** — permission requests appear in the chat thread: Allow, Allow for this chat, or Deny.
 - **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.

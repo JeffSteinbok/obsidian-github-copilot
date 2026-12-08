@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from "../types/settings";
 import { CopilotService } from "./CopilotService";
 
 const make = () => {
-  const store = createChatStore({ model: "", mode: "ask" });
+  const store = createChatStore({ model: "" });
   const service = new CopilotService(new App() as any, store, () => DEFAULT_SETTINGS);
   store.setState({ busy: true, messages: [{ id: "a", role: "assistant", content: "", toolCalls: [], streaming: true }] as any });
   return { store, service };

@@ -1,7 +1,6 @@
 import { defineTool } from "@microsoft/copilot-sdk";
 import { normalizePath, TFile, TFolder, type App } from "obsidian";
 
-export const READ_TOOL_NAMES = ["vault_search", "vault_read_note", "vault_list", "vault_active_note"] as const;
 export const WRITE_TOOL_NAMES = ["vault_create_note", "vault_edit_note", "vault_append_note"] as const;
 
 const MAX_READ_CHARS = 60_000;

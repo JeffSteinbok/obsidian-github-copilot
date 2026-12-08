@@ -1,4 +1,4 @@
-import { buildModelOptions, toSessionChoice } from "./models";
+import { buildModelOptions, shortBadge, toSessionChoice } from "./models";
 
 const catalog = {
   models: [
@@ -30,5 +30,11 @@ describe("toSessionChoice", () => {
     expect(toSessionChoice("fusion:high")).toEqual({ model: "auto", fusionTier: "high" });
     expect(toSessionChoice("gpt-6-luna")).toEqual({ model: "gpt-6-luna" });
     expect(toSessionChoice("")).toEqual({});
+  });
+
+  it("shortens promo badges for the narrow picker", () => {
+    expect(shortBadge("Get 30% off Copilot Fusion until Jan 1")).toBe("30% off");
+    expect(shortBadge("Limited-time preview pricing")).toBe("Limited-time…");
+    expect(shortBadge("New")).toBe("New");
   });
 });

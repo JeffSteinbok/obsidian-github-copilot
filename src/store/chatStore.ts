@@ -1,5 +1,4 @@
 import { createStore } from "zustand/vanilla";
-import type { ChatMode } from "../types/settings";
 import type { ModelOption } from "../services/models";
 
 export type ConnectionState = "idle" | "starting" | "ready" | "error";
@@ -41,7 +40,6 @@ export interface ChatState {
   login?: string;
   models: ModelOption[];
   model: string;
-  mode: ChatMode;
   messages: ChatMessage[];
   busy: boolean;
   permission?: PermissionPrompt;
@@ -55,7 +53,6 @@ export function createChatStore(initial: Partial<ChatState> = {}) {
     connection: "idle",
     models: [],
     model: "",
-    mode: "agent",
     messages: [],
     busy: false,
     ...initial,

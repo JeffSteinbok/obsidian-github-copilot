@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { labelFor, type ModelOption } from "../services/models";
+import { labelFor, shortBadge, type ModelOption } from "../services/models";
+import { COPILOT_ICON } from "../icons";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -58,7 +59,7 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
         onClick={() => setOpen((o) => !o)}
         title="Choose model"
       >
-        <Icon name={isFusion ? "sparkles" : "cpu"} />
+        <Icon name={isFusion ? "sparkles" : COPILOT_ICON} />
         <span className="gcv-chip__text">{options.length ? labelFor(value, options) : "Loading models…"}</span>
         <Icon name="chevron-down" className="gcv-chip__chev" />
       </button>
@@ -88,14 +89,17 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
                     role="option"
                     aria-selected={o.value === value}
                     onClick={() => choose(o.value)}
-                    title={o.description}
                   >
                     <span className="gcv-option__label">
-                      {o.group === "fusion" ? o.label.replace("Copilot Fusion · ", "") : o.label}
+                      <span className="gcv-option__name">{o.group === "fusion" ? o.label.replace("Copilot Fusion · ", "") : o.label}</span>
+                      {o.badge && (
+                        <span className="gcv-option__badge" title={o.badge}>
+                          {shortBadge(o.badge)}
+                        </span>
+                      )}
                       {o.value === value && <Icon name="check" className="gcv-option__check" />}
                     </span>
                     {o.description && <span className="gcv-option__desc">{o.description}</span>}
-                    {o.badge && <span className="gcv-option__badge">{o.badge}</span>}
                   </button>
                 ))}
               </div>

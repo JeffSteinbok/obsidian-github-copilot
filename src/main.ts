@@ -14,7 +14,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   async onload(): Promise<void> {
     registerIcons();
     this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) ?? {}) };
-    this.store = createChatStore({ model: this.settings.model, mode: this.settings.mode });
+    this.store = createChatStore({ model: this.settings.model });
     this.service = new CopilotService(this.app, this.store, () => this.settings);
 
     this.registerView(

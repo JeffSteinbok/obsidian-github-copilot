@@ -41,7 +41,7 @@
   align-items: center;
   gap: 6px;
   font-weight: var(--font-semibold);
-  font-size: var(--font-ui-medium);
+  font-size: var(--font-ui-small);
 }
 .gcv-header__actions {
   display: flex;
@@ -294,14 +294,16 @@
   box-shadow: 0 6px 20px rgba(139, 92, 246, 0.3);
 }
 .gcv-welcome__logo svg {
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
 }
 .gcv-welcome h3 {
-  margin: 12px 0 4px;
+  margin: 10px 0 2px;
+  font-size: var(--font-ui-medium);
 }
 .gcv-welcome p {
-  margin: 0 0 16px;
+  margin: 0 0 12px;
+  font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
 .gcv-suggestions {
@@ -315,8 +317,9 @@
   justify-content: flex-start;
   gap: 8px;
   height: auto;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
+  font-size: var(--font-ui-smaller);
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   box-shadow: none;
@@ -331,6 +334,7 @@
 
 /* Composer */
 .gcv-composer {
+  position: relative;
   margin: 8px 12px 12px;
   border-radius: 12px;
   border: 1px solid var(--background-modifier-border);
@@ -347,10 +351,12 @@
   border: none !important;
   background: transparent !important;
   box-shadow: none !important;
+  min-height: 44px;
   padding: 10px 12px 4px;
-  font-size: var(--font-ui-small);
-  line-height: 1.5;
+  font-size: var(--font-ui-medium);
+  line-height: 1.45;
   max-height: 240px;
+  caret-color: var(--interactive-accent);
 }
 .gcv-composer__bar {
   display: flex;
@@ -391,26 +397,6 @@
 }
 
 /* Chips, toggles */
-.gcv-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--background-modifier-hover);
-}
-.gcv-segmented > button {
-  height: 22px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: transparent;
-  box-shadow: none;
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-}
-.gcv-segmented > button.is-active {
-  background: var(--background-primary);
-  color: var(--text-normal);
-  box-shadow: var(--shadow-s);
-}
 
 .gcv-chip {
   display: inline-flex;
@@ -456,15 +442,15 @@
 
 /* Model picker */
 .gcv-picker {
-  position: relative;
+  position: static;
 }
 .gcv-popover {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 0;
+  right: 0;
   z-index: var(--layer-popover);
-  width: 280px;
-  max-height: 380px;
+  max-height: min(420px, 60vh);
   display: flex;
   flex-direction: column;
   border-radius: var(--gcv-radius);
@@ -474,8 +460,12 @@
   overflow: hidden;
 }
 .gcv-popover__search {
-  margin: 8px;
+  margin: 8px 8px 4px;
   width: calc(100% - 16px);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: var(--font-ui-smaller);
 }
 .gcv-popover__list {
   overflow-y: auto;
@@ -496,11 +486,14 @@
   color: transparent;
 }
 .gcv-option {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  column-gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 1px;
   width: 100%;
+  min-width: 0;
+  white-space: normal;
   height: auto;
   padding: 6px 8px;
   border-radius: 6px;
@@ -508,7 +501,7 @@
   box-shadow: none;
   text-align: left;
   color: var(--text-normal);
-  font-size: var(--font-ui-small);
+  font-size: var(--font-ui-smaller);
 }
 .gcv-option:hover,
 .gcv-option.is-selected {
@@ -518,19 +511,31 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  font-weight: var(--font-medium);
+}
+.gcv-option__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gcv-option__check {
+  margin-left: auto;
   color: var(--interactive-accent);
 }
+.gcv-option__check svg {
+  width: 14px;
+  height: 14px;
+}
 .gcv-option__desc {
-  grid-column: 1;
   font-size: var(--font-smallest);
+  line-height: 1.35;
   color: var(--text-muted);
 }
 .gcv-option__badge {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  padding: 1px 6px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  line-height: 16px;
   border-radius: 999px;
   font-size: var(--font-smallest);
   font-weight: var(--font-semibold);

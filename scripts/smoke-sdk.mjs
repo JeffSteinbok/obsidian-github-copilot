@@ -12,7 +12,7 @@ const stub = {
   ItemView: Base, PluginSettingTab: Base, Setting: Base, Component: Base, Modal: Base,
   Notice: class {}, TFile: class {}, TFolder: class {},
   FileSystemAdapter: class { getBasePath() { return vault; } },
-  MarkdownRenderer: { render() {} }, setIcon() {}, normalizePath: (p) => p,
+  MarkdownRenderer: { render() {} }, setIcon() {}, addIcon() {}, normalizePath: (p) => p,
 };
 const origLoad = Module._load;
 Module._load = function (req, ...rest) { return req === "obsidian" ? stub : origLoad.call(this, req, ...rest); };

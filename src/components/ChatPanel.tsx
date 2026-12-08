@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChatMode } from "../types/settings";
 import { ChatInput } from "./ChatInput";
 import { COPILOT_ICON } from "../icons";
 import { Icon } from "./Icon";
@@ -16,7 +15,7 @@ const SUGGESTIONS = [
 ];
 
 export function ChatPanel() {
-  const { service, updateSettings, openSettings } = usePlugin();
+  const { app, service, updateSettings, openSettings } = usePlugin();
   const connection = useChat((s) => s.connection);
   const connectionError = useChat((s) => s.connectionError);
   const messages = useChat((s) => s.messages);
@@ -24,10 +23,14 @@ export function ChatPanel() {
   const permission = useChat((s) => s.permission);
   const models = useChat((s) => s.models);
   const model = useChat((s) => s.model);
-  const mode = useChat((s) => s.mode);
   const login = useChat((s) => s.login);
 
   const [includeNote, setIncludeNote] = useState(true);
+  const [activeNote, setActiveNote] = useState(() => app.workspace.getActiveFile()?.basename);
+  useEffect(() => {
+    const ref = app.workspace.on("file-open", (file) => setActiveNote(file?.basename));
+    return () => app.workspace.offref(ref);
+  }, [app]);
   const [draft, setDraft] = useState<{ text: string; nonce: number }>();
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -47,13 +50,6 @@ export function ChatPanel() {
     void service.send(text, { includeActiveNote: includeNote });
   };
 
-  const changeMode = (next: ChatMode) => {
-    if (next === mode) return;
-    service.store.setState({ mode: next });
-    void updateSettings({ mode: next });
-    service.markSessionStale();
-  };
-
   const changeModel = (value: string) => {
     void service.setModel(value);
     void updateSettings({ model: value });
@@ -65,7 +61,7 @@ export function ChatPanel() {
     <div className="gcv-panel">
       <header className="gcv-header">
         <div className="gcv-header__title">
-          <Icon name="github" />
+          <Icon name={COPILOT_ICON} />
           <span>Copilot</span>
           <span className={`gcv-dot gcv-dot--${connection}`} title={connection === "ready" ? `Connected${login ? ` as ${login}` : ""}` : connection} />
         </div>
@@ -100,7 +96,7 @@ export function ChatPanel() {
             </div>
             <h3>How can I help with your vault?</h3>
             <p>
-              {mode === "ask" ? "Ask mode: Copilot can read and search your notes." : "Agent mode: Copilot can read, create and edit notes — you approve every change."}
+              Copilot can read, create and edit notes — you approve every change.
             </p>
             <div className="gcv-suggestions">
               {SUGGESTIONS.map((s) => (
@@ -121,27 +117,24 @@ export function ChatPanel() {
         busy={busy}
         disabled={connection === "error"}
         draft={draft}
-        placeholder={mode === "ask" ? "Ask about your notes…" : "Ask Copilot to do something in your vault…"}
+        placeholder="Ask Copilot anything about your vault…"
         onSend={send}
         onStop={() => void service.stop()}
         footer={
           <>
-            <div className="gcv-segmented" role="radiogroup" aria-label="Mode">
-              {(["ask", "agent"] as const).map((m) => (
-                <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "is-active" : ""} onClick={() => changeMode(m)}>
-                  {m === "ask" ? "Ask" : "Agent"}
-                </button>
-              ))}
-            </div>
             <ModelPicker options={models} value={model} disabled={connection !== "ready"} onChange={changeModel} />
             <button
               className={`gcv-chip gcv-chip--toggle ${includeNote ? "is-on" : ""}`}
               aria-pressed={includeNote}
-              title="Tell Copilot which note you have open"
+              title={
+                includeNote
+                  ? "On: Copilot is told which note you have open, so “this note” works. Click to turn off."
+                  : "Off: Copilot isn't told which note you have open. Click to turn on."
+              }
               onClick={() => setIncludeNote((v) => !v)}
             >
-              <Icon name="file-text" />
-              <span className="gcv-chip__text">Current note</span>
+              <Icon name={includeNote ? "file-text" : "file-x"} />
+              <span className="gcv-chip__text">{activeNote ?? "No note open"}</span>
             </button>
           </>
         }

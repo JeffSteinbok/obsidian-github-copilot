@@ -3,7 +3,7 @@ import { FileSystemAdapter, type App } from "obsidian";
 import * as path from "path";
 import { chatActions, newId, type ChatStore } from "../store/chatStore";
 import type { CopilotVaultSettings } from "../types/settings";
-import { createVaultTools, READ_TOOL_NAMES } from "../tools/vaultTools";
+import { createVaultTools } from "../tools/vaultTools";
 import { buildChildPath, resolveCliPath } from "./cliPath";
 import { buildModelOptions, toSessionChoice, type RawCatalog } from "./models";
 
@@ -130,9 +130,6 @@ export class CopilotService {
       "Refer to notes with vault-relative paths and use Obsidian [[wikilinks]] when linking notes in your answers.",
       "Never modify files inside the .obsidian folder.",
     ];
-    if (settings.mode === "ask") {
-      lines.push("You are in Ask mode: answer questions and explain, but do not create or change notes.");
-    }
     if (settings.customInstructions.trim()) lines.push("", settings.customInstructions.trim());
     return lines.join("\n");
   }
@@ -147,10 +144,7 @@ export class CopilotService {
       workingDirectory: this.vaultPath,
       enableConfigDiscovery: settings.loadUserConfig,
       systemMessage: { mode: "append" as const, content: this.systemMessage() },
-      tools: {
-        definitions: tools,
-        ...(settings.mode === "ask" ? { availableTools: [...READ_TOOL_NAMES] } : {}),
-      },
+      tools: { definitions: tools },
       permissions: { onRequest: (request: any) => this.onPermission(request) },
       events: { streaming: true, onEvent: (event: any) => this.onEvent(event) },
     };
@@ -168,7 +162,7 @@ export class CopilotService {
       const options = this.sessionOptions();
       let session: CopilotSession | undefined;
       if (previous && this.sessionStale) {
-        // Keep the conversation when only mode/instructions changed.
+        // Keep the conversation when only settings/instructions changed.
         await previous.disconnect().catch(() => undefined);
         session = await withTimeout(client.resumeSession(previous.sessionId, options as any), this.timeoutMs, "Reopening the chat").catch(
           () => undefined,
@@ -242,7 +236,7 @@ export class CopilotService {
     }
   }
 
-  /** Mode changes the available tools, so the session is reopened (keeping history) on the next message. */
+  /** Settings changes reopen the session (keeping history) on the next message. */
   markSessionStale(): void {
     if (this.session) this.sessionStale = true;
   }

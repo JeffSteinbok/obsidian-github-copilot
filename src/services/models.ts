@@ -97,6 +97,13 @@ export const FALLBACK_MODEL_OPTIONS: ModelOption[] = [
   { value: "auto", label: "Auto", group: "auto" },
 ];
 
+/** Compact promo text for narrow pickers, e.g. "Get 30% off Copilot Fusion until…" → "30% off". */
+export function shortBadge(badge: string): string {
+  const pct = /(\d+%)\s*off/i.exec(badge);
+  if (pct) return `${pct[1]} off`;
+  return badge.length > 14 ? `${badge.slice(0, 13).trimEnd()}…` : badge;
+}
+
 export function toSessionChoice(value: string): SessionModelChoice {
   if (!value) return {};
   if (value.startsWith("fusion:")) {

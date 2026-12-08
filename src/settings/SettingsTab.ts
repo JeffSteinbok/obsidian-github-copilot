@@ -82,20 +82,6 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         });
       });
 
-    new Setting(containerEl)
-      .setName("Default mode")
-      .setDesc("Ask: read-only answers about your notes. Agent: can create and edit notes, with your approval.")
-      .addDropdown((dd) =>
-        dd
-          .addOption("ask", "Ask")
-          .addOption("agent", "Agent")
-          .setValue(settings.mode)
-          .onChange(async (value) => {
-            await this.plugin.updateSettings({ mode: value as "ask" | "agent" });
-            this.plugin.store.setState({ mode: value as "ask" | "agent" });
-            this.plugin.service.markSessionStale();
-          }),
-      );
 
     new Setting(containerEl)
       .setName("Custom instructions")
