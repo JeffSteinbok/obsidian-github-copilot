@@ -1,5 +1,8 @@
 # GitHub Copilot Vault
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Obsidian Desktop: 1.15.1+](https://img.shields.io/badge/Obsidian%20Desktop-1.15.1%2B-purple)](#requirements)
+
 A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the official
 [`@microsoft/copilot-sdk`](https://www.npmjs.com/package/@microsoft/copilot-sdk) and your local Copilot CLI.
 
