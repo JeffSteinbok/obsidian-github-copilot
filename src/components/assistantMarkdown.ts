@@ -55,5 +55,5 @@ export function renderAssistantMarkdown(content: string, ownerDocument: Document
     ALLOWED_ATTR: ["class", "data-href", "href", "rel", "start", "target"],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
-  }) ?? ownerDocument.createDocumentFragment();
+  }) ?? ownerDocument.importNode(createFragment());
 }

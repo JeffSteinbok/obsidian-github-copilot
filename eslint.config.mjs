@@ -8,4 +8,19 @@ export default defineConfig([
     files: ["**/*.ts", "**/*.tsx"],
     languageOptions: { parserOptions: { projectService: true } },
   },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "obsidianmd/prefer-create-el": "error",
+      // The upstream rule skips owner documents because Document.win is typed
+      // as Window, which does not declare Obsidian's global DOM helpers.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: 'CallExpression[callee.property.name=/^(createElement|createDocumentFragment)$/] > MemberExpression.callee > :matches(Identifier[name="ownerDocument"], MemberExpression[property.name="ownerDocument"]).object',
+          message: "Use an Obsidian DOM helper and preserve the destination owner document.",
+        },
+      ],
+    },
+  },
 ]);
