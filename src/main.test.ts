@@ -34,7 +34,7 @@ it("migrates legacy executable overrides and removes them from synced settings",
   expect(plugin.settings).toMatchObject({ ...paths, model: "auto" });
 });
 
-it("prefers device overrides, including a cleared path, over 0.1.1 and synced paths", async () => {
+it("prefers current device overrides, including a cleared path, over prior device and synced paths", async () => {
   const local = { cliPath: "", nodePath: "/local/node" };
   const { app, plugin } = setup({ cliPath: "/legacy/copilot", nodePath: "/legacy/node" }, local, { cliPath: "/old/copilot", nodePath: "/old/node" });
   await plugin.onload();
@@ -59,7 +59,7 @@ it("writes executable path updates locally and omits both paths from subsequent 
   expect(saved).not.toHaveProperty("nodePath");
 });
 
-it("migrates device paths from the 0.1.1 plugin ID before using synced paths", async () => {
+it("migrates device paths saved by unreleased builds before using synced paths", async () => {
   const previous = { cliPath: "", nodePath: "/old/node" };
   const { app, plugin } = setup({ cliPath: "/legacy/copilot" }, null, previous);
   await plugin.onload();

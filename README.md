@@ -39,6 +39,11 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 For upgrades, replace the three release files and leave `data.json` in place.
 
+If you installed 0.1.1, rename `.obsidian/plugins/github-copilot-vault-agent/`
+to `.obsidian/plugins/github-copilot-vault/` before replacing the release files.
+If the restored folder already exists, copy `data.json` from the 0.1.1 folder
+into it to carry over your settings. Then reload Obsidian and enable the plugin.
+
 ## Development
 
 ```bash
