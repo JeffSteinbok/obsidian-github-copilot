@@ -1,16 +1,22 @@
 // @vitest-environment node
-import { App, FileSystemAdapter } from "../__mocks__/obsidian";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { App, FileSystemAdapter, TFile } from "../__mocks__/obsidian";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import { createChatStore } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
-import { CopilotService } from "./CopilotService";
+import { CopilotService, type CopilotDependencies } from "./CopilotService";
 import { SdkBridge } from "./SdkBridge";
 import { Logger } from "./logger";
+import { HostFixture } from "../../test/fixtures/HostFixture";
 
-const cliPath = resolve("test/fixtures/fake-copilot.cjs");
+const fixtureDir = resolve("test/fixtures");
+const cliPath = join(fixtureDir, "fake-copilot-cli.js");
+const transcriptDir = join(fixtureDir, "cli-transcripts");
+const transcripts = (await readdir(transcriptDir)).filter((name) => name.endsWith(".jsonl"));
 let directory: string;
 let logPath: string;
 const services: CopilotService[] = [];
@@ -47,7 +53,9 @@ async function entries() {
 afterEach(async () => {
   try {
     await Promise.all(services.splice(0).map((service) => service.dispose()));
-    const pids = new Set((await entries()).flatMap(({ cli, host }) => [cli, host]));
+    const log = await entries();
+    expect(log.filter(({ event }) => event.startsWith("unknown "))).toEqual([]);
+    const pids = new Set(log.flatMap(({ cli, host }) => [cli, host]));
     await vi.waitFor(() => {
       for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
     });
@@ -58,8 +66,8 @@ afterEach(async () => {
   }
 });
 
-async function create(mode: string, patch: Partial<typeof DEFAULT_SETTINGS> = {}) {
-  vi.stubEnv("FAKE_MODE", mode);
+async function create(mode: string, patch: Partial<typeof DEFAULT_SETTINGS> = {}, deps: Partial<CopilotDependencies> = {}) {
+  vi.stubEnv("FAKE_CLI_SCENARIO", mode);
   // Give the fixture a deliberately non-executable .js entry. The SDK must invoke standalone Node.
   const cli = join(directory, "copilot.js");
   await copyFile(cliPath, cli);
@@ -69,10 +77,129 @@ async function create(mode: string, patch: Partial<typeof DEFAULT_SETTINGS> = {}
   const store = createChatStore({ model: settings.model });
   const app = new App();
   app.vault.adapter = new FileSystemAdapter(directory);
-  const service = new CopilotService(app as unknown as import("obsidian").App, store, () => settings, new Logger(() => "off"), { saveDefaultModel: async () => { settings.model = ""; } });
+  const service = new CopilotService(app as unknown as import("obsidian").App, store, () => settings, new Logger(() => "off"), {
+    saveDefaultModel: async () => { settings.model = ""; },
+    ...deps,
+  });
   services.push(service);
-  return { store, service, settings };
+  return { app, store, service, settings };
 }
+
+async function recordedEvents() {
+  return (await entries()).map(({ event }) => event);
+}
+
+it("drives the real SDK host through create, model switch, send, abort, detach and resume", async () => {
+  vi.stubEnv("FAKE_CLI_SCENARIO", "hang");
+  const script = join(directory, "host.cjs");
+  await writeFile(script, hostScript);
+  const child = spawn(process.execPath, [script], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  const host = new HostFixture(child.stdin, child.stdout, once(child, "close"));
+  try {
+    await host.ready;
+    await expect(host.call("connect", { cliPath })).resolves.toMatchObject({ version: "9.9.9-fake", authenticated: true });
+    const session = await host.call("open", {}, []);
+    await host.call("model", session, "auto", "standard");
+    await host.call("send", session, "Hello");
+    await vi.waitFor(() => expect(host.events).toContainEqual(expect.objectContaining({
+      sessionId: session, event: expect.objectContaining({ type: "assistant.message_delta" }),
+    })));
+    await host.call("abort", session);
+    await host.call("close", session);
+    await expect(host.call("open", {}, [], session)).resolves.toBe(session);
+    await host.call("close", session);
+    await host.call("stop");
+  } finally {
+    await host.close();
+  }
+  const methods = await recordedEvents();
+  expect(methods.find((entry) => entry.startsWith("args "))?.split(" ").slice(1)).toEqual(
+    expect.arrayContaining(["--headless", "--no-auto-update", "--stdio"]),
+  );
+  expect(methods.filter((entry) => !/^(start |args |model )/.test(entry))).toEqual([
+    "connect", "status.get", "auth.getStatus", "models.list", "session.create", "session.model.switchTo",
+    "session.send", "session.abort", "session.detach", "session.resume", "session.detach", "runtime.shutdown",
+  ]);
+});
+
+it.each([
+  ["once", "approved"],
+  ["deny", "denied-interactively-by-user"],
+] as const)("streams a turn, reads a note, and returns the %s decision to the CLI", async (decision, result) => {
+  const { app, service, settings, store } = await create("contract");
+  const file = new TFile("fixture.md");
+  await writeFile(join(directory, file.path), "Contract note");
+  app.vault.getFileByPath.mockReturnValue(file);
+  app.vault.cachedRead.mockImplementation((note) => readFile(join(directory, note.path), "utf8"));
+  await service.connect();
+  expect(store.getState().models).toContainEqual(expect.objectContaining({ value: "fusion:standard" }));
+  settings.model = "fusion:standard";
+  await service.setModel(settings.model);
+  await service.send("Read the fixture note");
+  await vi.waitFor(() => expect(store.getState().permission).toMatchObject({
+    kind: "write", title: "Edit file fixture.md",
+  }));
+  expect(store.getState().messages.at(-1)).toMatchObject({ content: "Partial answer.", streaming: true });
+  expect(app.vault.getFileByPath).toHaveBeenCalledWith(file.path);
+  expect(app.vault.cachedRead).toHaveBeenCalledWith(file);
+  const permission = store.getState().permission;
+  if (!permission) throw new Error("Missing write approval prompt.");
+  service.resolvePermission(permission.id, decision);
+  await vi.waitFor(() => expect(store.getState().busy).toBe(false));
+  expect(store.getState().messages.at(-1)).toMatchObject({ content: "Complete answer.", streaming: false });
+  expect(await recordedEvents()).toEqual(expect.arrayContaining([
+    "session.tools.handlePendingToolCall", "session.permissions.handlePendingPermissionRequest",
+    expect.stringMatching(/^callback .*"requestId":"read-note".*"result":"Contract note"/),
+    expect.stringContaining(`"kind":"${result}"`),
+    expect.stringMatching(/^model .*"modelId":"auto".*"fusionTier":"standard"/),
+  ]));
+});
+
+it("delivers a vault tool error to the CLI and finishes the turn", async () => {
+  const { service, store } = await create("contract-tool-error");
+  await service.connect();
+  await service.send("Read a missing note");
+  await vi.waitFor(() => expect(store.getState().busy).toBe(false));
+  expect(await recordedEvents()).toContainEqual(expect.stringMatching(/^callback .*"requestId":"read-note".*"error":/));
+  expect(store.getState().messages.at(-1)?.toolCalls[0]).toMatchObject({
+    status: "failed", error: { kind: "tool-failed" },
+  });
+});
+
+it("times out when the CLI never answers connect", async () => {
+  let expire: (() => void) | undefined;
+  const { service, store } = await create("slowconnect", { connectTimeoutSeconds: 10 }, {
+    setTimeout: (callback, delay) => {
+      if (delay === 10_000) expire = callback;
+      return Number(setTimeout(callback, delay));
+    },
+    clearTimeout,
+  });
+  const connecting = service.connect();
+  await vi.waitFor(async () => expect(await recordedEvents()).toContain("connect"), { timeout: 4000 });
+  expect(expire).toBeTypeOf("function");
+  expire?.();
+  await connecting;
+  expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind: "timeout" } });
+});
+
+it.each(transcripts)("replays signed-out CLI transcript %s through the real host", async (file) => {
+  vi.stubEnv("FAKE_CLI_SCENARIO", "replay");
+  vi.stubEnv("FAKE_CLI_TRANSCRIPT", join(transcriptDir, file));
+  const bridge = new SdkBridge(process.execPath, process.env, {
+    failed: vi.fn(), permission: vi.fn(), tool: vi.fn(), event: vi.fn(),
+  }, new Logger(() => "off"));
+  try {
+    await expect(bridge.call("connect", { cliPath })).resolves.toEqual({
+      version: file.replace(/\.jsonl$/, ""), authenticated: false, catalog: { models: [] },
+    });
+    await bridge.call("stop");
+  } finally {
+    await bridge.terminate();
+  }
+  expect(await recordedEvents()).toEqual(expect.arrayContaining(["connect", "status.get", "auth.getStatus", "runtime.shutdown"]));
+  expect(await recordedEvents()).not.toContain("models.list");
+});
 
 it.each([
   ["proto3", "cli-protocol-mismatch", "uses protocol 3"],
@@ -86,7 +213,7 @@ it.each([
   await service.connect();
   expect(store.getState().connectionError).toMatchObject({ kind, message: expect.stringContaining(hint) });
   if (mode.startsWith("proto")) expect(store.getState().connectionError?.message).toContain("9.9.9-fake");
-  vi.stubEnv("FAKE_MODE", "ok");
+  vi.stubEnv("FAKE_CLI_SCENARIO", "ok");
   await service.reconnect();
   expect(store.getState().connection).toBe("ready");
   await service.send("Hello");
@@ -114,7 +241,7 @@ it.each([
   expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Partial answer.", incomplete: true }));
   expect(store.getState().messages.filter((message) => message.role === "error"))
     .toEqual([expect.objectContaining({ error: expect.objectContaining({ kind, actions: expect.arrayContaining(["open-docs"]) }) })]);
-  vi.stubEnv("FAKE_MODE", "ok");
+  vi.stubEnv("FAKE_CLI_SCENARIO", "ok");
   await service.reconnect();
   await service.send("Next");
   await vi.waitFor(() => expect(store.getState().busy).toBe(false));
@@ -131,7 +258,7 @@ it("detects a CLI exit while idle, then reconnects once on the next send", async
   await service.send("First");
   await vi.waitFor(() => expect(store.getState().connectionError?.kind).toBe("cli-exited"), { timeout: 3500 });
   expect(store.getState().messages.at(-1)).toMatchObject({ content: "Complete answer.", streaming: false });
-  vi.stubEnv("FAKE_MODE", "ok");
+  vi.stubEnv("FAKE_CLI_SCENARIO", "ok");
   await service.send("Next");
   await vi.waitFor(() => expect(store.getState().busy).toBe(false));
   expect(store.getState().connection).toBe("ready");
