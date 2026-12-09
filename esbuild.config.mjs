@@ -37,7 +37,7 @@ const context = await esbuild.context({
     setup(build) {
       build.onLoad({ filter: /[/\\]SdkBridge\.ts$/ }, async ({ path }) => {
         const { outputFiles, metafile } = await esbuild.build({
-          entryPoints: ["src/services/sdkHost.ts"],
+          entryPoints: ["src/services/sdkHostEntry.ts"],
           bundle: true,
           platform: "node",
           format: "cjs",

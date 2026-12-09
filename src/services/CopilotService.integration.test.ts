@@ -18,7 +18,7 @@ let hostScript: string;
 
 beforeAll(async () => {
   const host = await build({
-    entryPoints: ["src/services/sdkHost.ts"],
+    entryPoints: ["src/services/sdkHostEntry.ts"],
     bundle: true,
     platform: "node",
     format: "cjs",
@@ -69,7 +69,7 @@ async function create(mode: string, patch: Partial<typeof DEFAULT_SETTINGS> = {}
   const store = createChatStore({ model: settings.model });
   const app = new App();
   app.vault.adapter = new FileSystemAdapter(directory);
-  const service = new CopilotService(app, store, () => settings, new Logger(() => "off"), async () => { settings.model = ""; });
+  const service = new CopilotService(app, store, () => settings, new Logger(() => "off"), { saveDefaultModel: async () => { settings.model = ""; } });
   services.push(service);
   return { store, service, settings };
 }

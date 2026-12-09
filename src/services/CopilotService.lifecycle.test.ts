@@ -1,54 +1,49 @@
 import { App, TFile } from "obsidian";
 import { createChatStore } from "../store/chatStore";
+import { createVaultTools } from "../tools/vaultTools";
 import { DEFAULT_SETTINGS } from "../types/settings";
-import { CopilotService } from "./CopilotService";
-import { resolveCliPath, resolveNodePath } from "./cliPath";
+import { CopilotService, type CopilotDependencies } from "./CopilotService";
 import { failure } from "./errors";
 import { Logger } from "./logger";
 
-const bridge = vi.hoisted(() => ({
+type CreateBridge = CopilotDependencies["createBridge"];
+type BridgeCallbacks = Omit<Parameters<CreateBridge>[2], "event" | "permission" | "disconnected"> & {
+  event(sessionId: string, event: unknown): void;
+  permission(request: unknown): Promise<unknown>;
+  disconnected: () => void;
+};
+
+const bridge = {
   call: vi.fn(),
   terminate: vi.fn(),
-  callbacks: undefined as undefined | {
-    event(sessionId: string, event: unknown): void;
-    failed(error: Error): void;
-    disconnected(): void;
-    permission(request: unknown): Promise<unknown>;
-    tool(name: string, args: unknown): Promise<unknown>;
-  },
-}));
+  callbacks: undefined as BridgeCallbacks | undefined,
+};
 
-vi.mock("./SdkBridge", () => ({
-  SdkBridge: class {
-    call = bridge.call;
-    terminate = bridge.terminate;
-    canStop = true;
-    nodeVersion = "24.1.0";
-    constructor(_node: string, _env: unknown, callbacks: typeof bridge.callbacks) {
-      bridge.callbacks = callbacks;
-    }
-  },
-}));
+const resolveCliPath = vi.fn<CopilotDependencies["resolveCli"]>(() => ({ path: "/usr/bin/copilot" }));
+const resolveNodePath = vi.fn<CopilotDependencies["resolveNode"]>(() => ({ path: "/usr/bin/node" }));
+const createBridge = vi.fn<CreateBridge>((_node, _env, callbacks) => {
+  bridge.callbacks = { ...callbacks, disconnected: () => callbacks.disconnected?.() };
+  return { call: bridge.call, terminate: bridge.terminate, canStop: true, nodeVersion: "24.1.0" };
+});
 
-vi.mock("./cliPath", () => ({
-  resolveCliPath: vi.fn(() => ({ path: "/usr/bin/copilot" })),
-  resolveNodePath: vi.fn(() => ({ path: "/usr/bin/node" })),
-  buildChildEnvironment: vi.fn(() => ({})),
-}));
-
-const make = () => {
+const make = (deps: Partial<CopilotDependencies> = {}) => {
   const app = new App();
   const store = createChatStore();
   const settings = { ...DEFAULT_SETTINGS, customInstructions: "Use concise notes." };
   const saveModel = vi.fn(async () => { settings.model = ""; });
   const logger = new Logger(() => "off");
   const log = vi.spyOn(logger, "log");
-  const service = new CopilotService(app, store, () => settings, logger, saveModel);
+  const service = new CopilotService(app, store, () => settings, logger, {
+    saveDefaultModel: saveModel, createBridge, resolveCli: resolveCliPath, resolveNode: resolveNodePath, ...deps,
+  });
   return { app, store, settings, service, log, saveModel };
 };
 
 beforeEach(() => {
   bridge.callbacks = undefined;
+  createBridge.mockClear();
+  resolveCliPath.mockClear();
+  resolveNodePath.mockClear();
   bridge.call.mockReset().mockImplementation(async (method: string) => {
     if (method === "connect") return { version: "1.0", authenticated: true, login: "test", catalog: { models: [{ id: "auto" }] } };
     if (method === "open") return "session-1";
@@ -441,4 +436,30 @@ it("reopens with the latest model when the selection changes during open", async
   expect(bridge.call).not.toHaveBeenCalledWith("model", expect.anything(), expect.anything(), expect.anything());
   expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({ model: "example" }), expect.any(Array), "latest");
   await service.dispose();
+});
+
+it("uses injected environment, tools, clock, and timers for a turn", async () => {
+  const env = { PATH: "", GCV_TEST: "injected" };
+  const createTools = vi.fn<CopilotDependencies["createTools"]>(createVaultTools);
+  const setTimeout = vi.fn<CopilotDependencies["setTimeout"]>().mockReturnValue(7);
+  const clearTimeout = vi.fn<CopilotDependencies["clearTimeout"]>();
+  const { app, service, store } = make({ env, createTools, now: () => 42, setTimeout, clearTimeout });
+  try {
+    await service.connect();
+    expect(resolveCliPath).toHaveBeenCalledWith("", env);
+    expect(resolveNodePath).toHaveBeenCalledWith("", env);
+    expect(createBridge).toHaveBeenCalledWith("/usr/bin/node", expect.objectContaining({ GCV_TEST: "injected" }), expect.any(Object), expect.any(Logger));
+    await service.send("hello");
+    expect(createTools).toHaveBeenNthCalledWith(1, app);
+    expect(createTools).toHaveBeenNthCalledWith(2, app);
+    expect(setTimeout).toHaveBeenCalledWith(expect.any(Function), 135_000);
+    const decision = bridge.callbacks!.permission({ kind: "write", fileName: "note.md" });
+    const prompt = store.getState().permission!;
+    expect(prompt.id).toMatch(/^perm-16-/);
+    service.resolvePermission(prompt.id, "deny");
+    await expect(decision).resolves.toEqual({ kind: "denied-interactively-by-user" });
+    expect(clearTimeout).toHaveBeenCalledWith(7);
+  } finally {
+    await service.dispose();
+  }
 });

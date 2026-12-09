@@ -1,8 +1,11 @@
 // @vitest-environment node
+import * as fs from "fs";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { buildChildEnvironment, resolveCliPath, resolveNodePath } from "./cliPath";
+import { buildChildEnvironment, commonBinDirs, resolveCliPath, resolveNodePath } from "./cliPath";
+
+vi.mock("fs", { spy: true });
 
 let directory: string;
 
@@ -52,16 +55,32 @@ it("distinguishes directories, non-executable CLI files, and JS entry points", a
   expect(resolveCliPath(js)).toEqual({ path: js });
 });
 
-it.each([".cmd", ".ps1"])("finds a Windows %s shim without accepting it as an executable", async (extension) => {
-  const cli = join(directory, `copilot${extension}`);
-  await writeFile(cli, "");
-  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-  Object.defineProperty(process, "platform", { value: "win32" });
+it.each([".cmd", ".ps1"])("finds a Windows %s shim without accepting it as an executable", (extension) => {
+  const directory = "C:\\Copilot";
+  const cli = `${directory}\\copilot${extension}`;
+  const stat = vi.spyOn(fs, "statSync").mockImplementation((file) => {
+    if (file === cli) return { isFile: () => true } as fs.Stats;
+    throw Object.assign(new Error("Missing file"), { code: "ENOENT" });
+  });
   try {
-    expect(resolveCliPath(cli)).toEqual({ problem: "shim", path: cli });
-    expect(resolveCliPath("", { Path: directory })).toEqual({ problem: "shim", path: cli });
-    expect(resolveNodePath("node.exe")).toMatchObject({ problem: "relative" });
+    expect(resolveCliPath(cli, {}, "win32")).toEqual({ problem: "shim", path: cli });
+    expect(resolveCliPath("", { Path: directory }, "win32")).toEqual({ problem: "shim", path: cli });
+    expect(resolveNodePath("node.exe", {}, "win32")).toMatchObject({ problem: "relative" });
   } finally {
-    Object.defineProperty(process, "platform", platform!);
+    stat.mockRestore();
   }
+});
+
+it("uses the supplied Windows environment and path rules for the child PATH", () => {
+  const env = { Path: "relative;C:\\Tools", APPDATA: "D:\\Roaming", LOCALAPPDATA: "D:\\Local" };
+  expect(commonBinDirs("C:\\Home", "win32", env)).toEqual([
+    "D:\\Local\\Microsoft\\WinGet\\Links",
+    "D:\\Local\\Programs\\copilot",
+    "D:\\Roaming\\npm",
+    "C:\\Home\\.local\\bin",
+  ]);
+  const child = buildChildEnvironment(env, "C:\\Copilot\\copilot.exe", "C:\\Node\\node.exe", "win32");
+  expect(child.Path).toBeUndefined();
+  expect(child.PATH?.split(";").slice(0, 3)).toEqual(["C:\\Node", "C:\\Tools", "C:\\Copilot"]);
+  expect(env.Path).toBe("relative;C:\\Tools");
 });
