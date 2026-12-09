@@ -67,7 +67,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 ### Diagnostic logs
 
 1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
-2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. With **Debug** selected, all entries also appear in Obsidian's developer console. Other enabled levels show only errors in the console, and **Off** disables logging.
+2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. Enabled levels can also report errors in Obsidian's developer console. **Off** disables logging.
 3. Include relevant entries with a bug report after reviewing and redacting personal paths or other sensitive information. The plugin logs connection stages and error codes, not transcripts, credentials, note contents, tool arguments or raw CLI output.
 4. Set the log level back to **Info** or **Off** when finished. The plugin keeps at most two log files of up to 1 MiB each.
 
@@ -121,7 +121,22 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 ### Desktop APIs
 
+#### Process launch
+
 - The plugin uses `child_process` to start a separate Node.js host, which starts the Copilot CLI. Both launch without a shell.
+
+#### Filesystem access
+
 - The plugin uses `fs` to locate the Node.js and Copilot CLI executables, create and clean up the temporary host script, write local diagnostics, and check for linked or special files before vault tools access them. Vault note content goes through Obsidian's vault API.
+
+#### Vault enumeration
+
 - The search and list tools enumerate Markdown notes and folder entries through Obsidian's vault API. The configured settings folder is excluded.
-- The Copy button writes an assistant response to the clipboard. The plugin does not read the clipboard.
+
+#### Clipboard access
+
+- The Copy button writes an assistant response to the clipboard. Copy diagnostics writes the version and error fields listed above. The plugin does not read the clipboard.
+
+#### Electron access
+
+The plugin uses the browser clipboard API for its copy buttons. It does not load Electron's clipboard, shell, or remote APIs.

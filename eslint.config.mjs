@@ -1,5 +1,6 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import obsidianmd from "eslint-plugin-obsidianmd";
+import { behaviourRule } from "./scripts/behaviour-inventory.mjs";
 
 export default defineConfig([
   globalIgnores(["**/*.test.ts", "**/*.test.tsx", "src/__mocks__/"]),
@@ -10,8 +11,11 @@ export default defineConfig([
   },
   {
     files: ["src/**/*.{ts,tsx}"],
+    plugins: { local: { rules: { "disclosed-behaviour": behaviourRule } } },
     rules: {
+      "local/disclosed-behaviour": "error",
       "obsidianmd/prefer-create-el": "error",
+      "no-console": ["error", { allow: ["error"] }],
       // The upstream rule skips owner documents because Document.win is typed
       // as Window, which does not declare Obsidian's global DOM helpers.
       "no-restricted-syntax": [
