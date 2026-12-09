@@ -28,7 +28,9 @@ export function createTextTools() {
         throw new Error("maxCharacters must be a non-negative safe integer.");
       }
       let characters = 0;
-      for (const _character of text) characters++;
+      for (let index = 0; index < text.length; index++, characters++) {
+        if (text.codePointAt(index)! > 0xffff) index++;
+      }
       return JSON.stringify({
         characters,
         utf16CodeUnits: text.length,
