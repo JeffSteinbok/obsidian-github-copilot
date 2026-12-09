@@ -47,7 +47,7 @@
     "esbuild": "^0.25.12",
     "eslint": "^9.39.5",
     "eslint-plugin-obsidianmd": "^0.6.0",
-    "jsdom": "^29.0.2",
+    "jsdom": "^31.0.1",
     "obsidian": "1.14.4",
     "oxlint": "^1.96.0",
     "tslib": "2.4.0",
