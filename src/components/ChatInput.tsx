@@ -26,8 +26,8 @@ export function ChatInput({ busy, disabled, placeholder, onSend, onStop, footer,
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+    el.setCssProps({ "--gcv-composer-height": "auto" });
+    el.setCssProps({ "--gcv-composer-height": `${Math.min(el.scrollHeight, 240)}px` });
   }, [text]);
 
   const submit = () => {

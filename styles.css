@@ -1,7 +1,7 @@
 /* GitHub Copilot Vault Agent — all selectors are prefixed with .gcv- and use Obsidian theme variables. */
 
-.gcv-root {
-  padding: 0 !important;
+.workspace-leaf-content .view-content.gcv-root {
+  padding: 0;
   overflow: hidden;
 }
 
@@ -360,12 +360,14 @@
   border-color: var(--interactive-accent);
   box-shadow: 0 0 0 2px rgba(var(--interactive-accent-rgb, 124, 58, 237), 0.15);
 }
-.gcv-composer__input {
+.gcv-composer textarea.gcv-composer__input,
+.gcv-composer textarea.gcv-composer__input:focus {
   width: 100%;
   resize: none;
-  border: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  height: var(--gcv-composer-height, auto);
   min-height: 44px;
   padding: 10px 12px 4px;
   font-size: var(--font-ui-medium);

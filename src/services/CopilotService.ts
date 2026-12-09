@@ -19,11 +19,11 @@ const HIDDEN_TOOLS = new Set(["report_intent"]);
 export class TimeoutError extends Error {}
 
 export function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeoutError(`${what} timed out after ${Math.round(ms / 1000)}s.`)), ms);
+    timer = window.setTimeout(() => reject(new TimeoutError(`${what} timed out after ${Math.round(ms / 1000)}s.`)), ms);
   });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer));
 }
 
 function errorMessage(err: unknown): string {
@@ -47,7 +47,7 @@ export class CopilotService {
   private newChatPromise?: Promise<void>;
   private turnId = 0;
   private acceptingEvents = false;
-  private pendingPermissions = new Map<string, { prompt: PermissionPrompt; resolve(decision: Decision): void }>();
+  private pendingPermissions = new Map<string, { prompt: PermissionPrompt; resolve: (decision: Decision) => void }>();
   private sessionApprovals = new Set<string>();
   /** Streamed text per assistant messageId for the current turn, in arrival order. */
   private segments = new Map<string, string>();
@@ -167,7 +167,7 @@ export class CopilotService {
       "You are GitHub Copilot running inside Obsidian as the user's note-taking assistant.",
       "Prefer the vault_* tools for reading, searching and editing notes; they go through Obsidian's API and keep links and caches consistent.",
       "Refer to notes with vault-relative paths and use Obsidian [[wikilinks]] when linking notes in your answers.",
-      "Never modify files inside the .obsidian folder.",
+      `Never modify files inside the "${this.app.vault.configDir}" folder.`,
     ];
     if (settings.customInstructions.trim()) lines.push("", settings.customInstructions.trim());
     return lines.join("\n");
@@ -410,7 +410,8 @@ export class CopilotService {
 
   /** Map SDK session events onto the chat store. Exposed for tests. */
   onEvent(event: SessionEvent): void {
-    if (event.data && "fusion" in event.data && event.data.fusion?.conversationScope === "review") return;
+    const fusion: unknown = event.data && "fusion" in event.data ? event.data.fusion : undefined;
+    if (fusion && typeof fusion === "object" && "conversationScope" in fusion && fusion.conversationScope === "review") return;
     const msgId = () => chatActions.currentAssistant(this.store).id;
 
     switch (event.type) {

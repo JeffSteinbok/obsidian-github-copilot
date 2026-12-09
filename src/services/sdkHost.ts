@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from "node:timers";
 import { CopilotClient, RuntimeConnection, type CopilotSession, type PermissionRequestResult } from "@microsoft/copilot-sdk";
 import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { errorCode, startupIssue } from "./logger";

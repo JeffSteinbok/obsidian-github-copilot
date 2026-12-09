@@ -45,38 +45,41 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
       if (root.current?.contains(target) || popover.current?.contains(target)) return;
       setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    const ownerDocument = root.current?.ownerDocument;
+    ownerDocument?.addEventListener("mousedown", onDown);
+    return () => ownerDocument?.removeEventListener("mousedown", onDown);
   }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
+    const pickerWindow = root.current?.ownerDocument.defaultView;
+    if (!pickerWindow) return;
     const updatePosition = () => {
       const rect = trigger.current?.getBoundingClientRect();
       if (!rect) return;
       const margin = 12;
       const spaceAbove = Math.max(0, rect.top - margin);
-      const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - margin);
+      const spaceBelow = Math.max(0, pickerWindow.innerHeight - rect.bottom - margin);
       const openAbove = spaceAbove >= 240 || spaceAbove >= spaceBelow;
       const maxHeight = Math.max(120, Math.min(420, openAbove ? spaceAbove : spaceBelow));
-      const width = Math.min(380, window.innerWidth - margin * 2);
-      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+      const width = Math.min(380, pickerWindow.innerWidth - margin * 2);
+      const left = Math.max(margin, Math.min(rect.left, pickerWindow.innerWidth - width - margin));
       setPopoverStyle({
         position: "fixed",
         left,
         width,
         maxHeight,
         ...(openAbove
-          ? { bottom: window.innerHeight - rect.top + 6 }
+          ? { bottom: pickerWindow.innerHeight - rect.top + 6 }
           : { top: rect.bottom + 6 }),
       });
     };
     updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
+    pickerWindow.addEventListener("resize", updatePosition);
+    pickerWindow.addEventListener("scroll", updatePosition, true);
     return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
+      pickerWindow.removeEventListener("resize", updatePosition);
+      pickerWindow.removeEventListener("scroll", updatePosition, true);
     };
   }, [open]);
 
@@ -101,7 +104,7 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
         <span className="gcv-chip__text">{options.length ? labelFor(value, options) : "Loading models…"}</span>
         <Icon name="chevron-down" className="gcv-chip__chev" />
       </button>
-      {open && createPortal(
+      {open && root.current && createPortal(
         <div
           ref={popover}
           className="gcv-popover"
@@ -151,7 +154,7 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
             {groups.length === 0 && <div className="gcv-empty-hint">No models match “{filter}”.</div>}
           </div>
         </div>,
-        document.body,
+        root.current.ownerDocument.body,
       )}
     </div>
   );

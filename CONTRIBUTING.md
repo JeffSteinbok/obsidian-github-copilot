@@ -24,3 +24,5 @@ Coverage includes all production source files, including untested files. The SDK
 ## Pull requests
 
 Describe the change and how you tested it, link related issues, and add focused tests for behavior changes. Run the checks above before submitting. Avoid including private vault contents, credentials, or personal paths in issues, logs, screenshots, and pull requests.
+
+Maintainers can find the stable and beta release procedures in [RELEASING.md](RELEASING.md).

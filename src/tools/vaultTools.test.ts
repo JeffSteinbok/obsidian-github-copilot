@@ -6,10 +6,10 @@ import { createVaultTools, safeVaultPath, searchVault } from "./vaultTools";
 
 describe("safeVaultPath", () => {
   it.each(["/absolute/note.md", "C:/x.md", "../x.md", "a/../../x.md", ".obsidian/plugins/x.md", ".OBSIDIAN/file.md", "notes/draft. /note.md", ""])("rejects %j", (p) => {
-    expect(() => safeVaultPath(p)).toThrow();
+    expect(() => safeVaultPath(p, ".obsidian")).toThrow();
   });
   it("normalizes valid relative paths", () => {
-    expect(safeVaultPath("Notes\\Today.md")).toBe("Notes/Today.md");
+    expect(safeVaultPath("Notes\\Today.md", ".obsidian")).toBe("Notes/Today.md");
   });
   it("excludes custom vault configuration directories", () => {
     expect(() => safeVaultPath("Settings/note.md", "settings")).toThrow();
@@ -165,14 +165,15 @@ describe("vault tools", () => {
 
   it("lists visible Markdown notes and folders only", async () => {
     const { app, tool } = setup();
+    app.vault.configDir = "Settings";
     const root = new TFolder("");
     root.children = [
       new TFile("Note.md"), new TFile("image.png"), new TFile(".hidden.md"),
-      new TFolder("Projects"), new TFolder(".obsidian"), new TExternalFile("external.md"),
+      new TFolder("Projects"), new TFolder(".obsidian"), new TFolder("SETTINGS"), new TExternalFile("external.md"),
     ];
     app.vault.getRoot.mockReturnValue(root);
     expect(await tool("vault_list")({})).toBe("Note.md\nProjects/");
-    await expect(tool("vault_list")({ folder: ".obsidian" })).rejects.toThrow(/off limits/);
+    await expect(tool("vault_list")({ folder: "settings" })).rejects.toThrow(/off limits/);
   });
 
   it("validates tool arguments and search limits", async () => {

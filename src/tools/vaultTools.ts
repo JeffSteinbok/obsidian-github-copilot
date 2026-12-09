@@ -3,9 +3,9 @@ import { lstat } from "node:fs/promises";
 import type { ToolDefinition } from "../services/sdkProtocol";
 
 function defineTool(name: string, { handler, ...definition }: Omit<ToolDefinition, "name"> & {
-  handler(args: Record<string, unknown>): Promise<string>;
+  handler: (args: Record<string, unknown>) => Promise<string>;
 }) {
-  return { name, ...definition, async handler(args: unknown) {
+  return { name, ...definition, handler: async (args: unknown) => {
     if (typeof args !== "object" || !args || Array.isArray(args)) throw new Error("Tool arguments must be an object.");
     return handler(args as Record<string, unknown>);
   } };
@@ -22,11 +22,11 @@ const MAX_READ_CHARS = 60_000;
 const SEARCH_YIELD_INTERVAL = 100;
 
 function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
 }
 
 /** Normalize a vault-relative path and reject anything that could escape the vault. */
-export function safeVaultPath(input: unknown, configDir = ".obsidian"): string {
+export function safeVaultPath(input: unknown, configDir: string): string {
   if (typeof input !== "string" || !input.trim()) throw new Error("A vault-relative path is required.");
   const raw = input.trim().replace(/\\/g, "/");
   if (raw.startsWith("/") || raw.includes(":") || raw.includes("\0")) throw new Error("Use a path relative to the vault root.");
@@ -37,8 +37,7 @@ export function safeVaultPath(input: unknown, configDir = ".obsidian"): string {
       throw new Error("Hidden, protected or ambiguous vault paths are off limits.");
     }
   }
-  const normalized = normalizePath(raw);
-  return normalized;
+  return normalizePath(raw);
 }
 
 function notePath(app: App, value: unknown, addExtension = false): string {
@@ -221,7 +220,7 @@ export function createVaultTools(app: App) {
       const folder = path === "/" ? app.vault.getRoot() : app.vault.getAbstractFileByPath(path);
       if (!(folder instanceof TFolder)) throw new Error(`No folder at "${path}".`);
       const entries: string[] = [];
-      const config = (app.vault.configDir ?? ".obsidian").toLowerCase().normalize("NFC");
+      const config = app.vault.configDir.toLowerCase().normalize("NFC");
       for (const child of folder.children) {
         if (child instanceof TFolder && !child.name.startsWith(".") && child.name.toLowerCase().normalize("NFC") !== config) {
           if (await isUnlinked(app, child.path)) entries.push(`${child.path}/`);

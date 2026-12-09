@@ -58,7 +58,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
       {!message.streaming && message.content && (
         <div className="gcv-msg__actions">
           {message.model && <span className="gcv-msg__model">{message.model}</span>}
-          <button className="clickable-icon" aria-label="Copy" onClick={copy}>
+          <button className="clickable-icon" aria-label="Copy" onClick={() => void copy()}>
             <Icon name="copy" />
           </button>
           <button className="clickable-icon" aria-label="Insert into note" onClick={insert}>

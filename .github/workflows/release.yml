@@ -57,12 +57,24 @@ jobs:
           VERSION=$(node -p 'require("./manifest.json").version')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Attest build artifacts
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/main.js
             ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/manifest.json
             ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/styles.css
+      - name: Verify release asset attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/$PLUGIN_DIR"
+          for asset in main.js manifest.json styles.css; do
+            gh attestation verify "$asset" --bundle "$ATTESTATION_BUNDLE" \
+              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+          done
       - name: Push version commit and tag
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -84,4 +96,4 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           cd "$RUNNER_TEMP/$PLUGIN_DIR"
-          gh release create "$VERSION" --verify-tag --generate-notes --title "$VERSION" main.js manifest.json styles.css
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" main.js manifest.json styles.css

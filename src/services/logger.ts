@@ -26,8 +26,11 @@ export class Logger {
     const configuredLevel = this.level();
     if (LOG_LEVELS.indexOf(level) > LOG_LEVELS.indexOf(configuredLevel)) return;
     const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
-    if (configuredLevel === "debug" || level === "error") {
-      console[level](`[GitHub Copilot Vault Agent] ${line}`);
+    if (level === "error") {
+      console.error(`[GitHub Copilot Vault Agent] ${line}`);
+    } else if (configuredLevel === "debug") {
+      if (level === "warn") console.warn(`[GitHub Copilot Vault Agent] ${line}`);
+      else console.debug(`[GitHub Copilot Vault Agent] ${line}`);
     }
     if (Buffer.byteLength(line) + 1 > MAX_BYTES) return;
     try {

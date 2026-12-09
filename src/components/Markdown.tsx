@@ -2,26 +2,24 @@ import { useEffect, useRef } from "react";
 import { renderAssistantMarkdown } from "./assistantMarkdown";
 import { usePlugin } from "./context";
 
+/** Renders markdown with Obsidian's own renderer so wikilinks, callouts and code blocks match the vault. */
 export function Markdown({ content, streaming }: { content: string; streaming?: boolean }) {
   const { app } = usePlugin();
   const ref = useRef<HTMLDivElement>(null);
-  const frame = useRef<number>();
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const render = () => {
-      el.replaceChildren(renderAssistantMarkdown(content));
+      el.replaceChildren(renderAssistantMarkdown(content, el.ownerDocument));
     };
-    if (streaming) {
-      if (frame.current) cancelAnimationFrame(frame.current);
-      frame.current = requestAnimationFrame(render);
-    } else {
+    if (!streaming) {
       render();
+      return;
     }
-    return () => {
-      if (frame.current) cancelAnimationFrame(frame.current);
-    };
+    const renderWindow = el.ownerDocument.defaultView ?? window;
+    const frame = renderWindow.requestAnimationFrame(render);
+    return () => renderWindow.cancelAnimationFrame(frame);
   }, [content, streaming]);
 
   useEffect(() => {
@@ -29,7 +27,9 @@ export function Markdown({ content, streaming }: { content: string; streaming?: 
     if (!el) return;
     // Internal links open in the workspace instead of navigating the Electron window.
     const onClick = (evt: MouseEvent) => {
-      const link = (evt.target as HTMLElement).closest("a.internal-link") as HTMLAnchorElement | null;
+      const targetEl = evt.target;
+      if (!(targetEl instanceof (el.ownerDocument.defaultView ?? window).Element)) return;
+      const link = targetEl.closest<HTMLAnchorElement>("a.internal-link");
       if (!link) return;
       evt.preventDefault();
       const target = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
