@@ -1,6 +1,6 @@
 {
   "name": "github-copilot-vault-agent",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "An Obsidian sidebar for GitHub Copilot chat, vault tools, and Copilot Fusion.",
   "main": "main.js",
