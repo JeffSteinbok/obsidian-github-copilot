@@ -310,7 +310,7 @@ export function createVaultTools(app: App, fs?: VaultFs) {
         if (!find || args.content !== undefined) throw new Error("Provide either a non-empty find and replace, or full content.");
         let previous = "";
         await app.vault.process(file, (text) => {
-          if (find === text) throw new Error("Use `content` to replace the entire note. Full replacements require approval.");
+          if (find.trimEnd() === text.trimEnd()) throw new Error("Use `content` to replace the entire note. Full replacements require approval.");
           previous = text;
           const position = text.indexOf(find);
           if (position < 0) throw new Error("`find` text not found.");

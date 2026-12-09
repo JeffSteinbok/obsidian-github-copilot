@@ -50,7 +50,7 @@ function setup() {
   };
   function render(name: string) {
     vi.clearAllMocks();
-    const item = definitions.find((definition) => "name" in definition && definition.name === name);
+    const item = definitions.find((definition) => definition && "name" in definition && definition.name === name);
     expect(item).toBeDefined();
     (item as SettingDefinitionRender).render(setting as unknown as Setting, {} as SettingGroup);
     return control.onChange.mock.lastCall?.[0] as ((value: string | boolean | number) => Promise<void>) | undefined;

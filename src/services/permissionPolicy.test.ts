@@ -12,11 +12,13 @@ it.each([
   [{ kind: "mcp", toolName: "lookup", serverName: "test" }, "Use lookup (test)"],
   [{ ...targeted, managedApprovalRequired: true }, "Edit a note"],
   [{ ...targeted, args: { content: "new" } }, "Replace entire note"],
+  [{ ...targeted, args: { find: "", replace: "new" } }, "Replace entire note"],
+  [{ ...targeted, args: { ...targeted.args, content: "new" } }, "Replace entire note"],
 ])("prompts without a reusable approval for %j", (request, title) => {
-  expect(decidePermission(request as PermissionRequest, options))
-    .toMatchObject({ prompt: { title } });
   const result = decidePermission(request as PermissionRequest, options);
-  expect(typeof result === "object" && result.prompt.sessionKey).toBeUndefined();
+  expect(result).toMatchObject({ prompt: { title } });
+  if (typeof result !== "object") throw new Error("Expected a prompt");
+  expect(result.prompt.sessionKey).toBeUndefined();
 });
 
 it.each([
@@ -26,4 +28,15 @@ it.each([
   [targeted, "approve"],
 ])("decides %j as %s", (request, decision) => {
   expect(decidePermission(request as PermissionRequest, options)).toBe(decision);
+});
+
+it.each([
+  [false, [], { prompt: { title: "Edit a note", sessionKey: "tool:vault_edit_note" } }],
+  [false, ["tool:vault_edit_note"], "approve"],
+  [true, [], "approve"],
+])("evaluates the opt-in (%s) and session approvals (%j) independently", (allowNoteEdits, keys, expected) => {
+  const result = decidePermission(targeted as PermissionRequest, {
+    allowNoteEdits, sessionApprovals: new Set(keys),
+  });
+  expect({ result }).toMatchObject({ result: expected });
 });

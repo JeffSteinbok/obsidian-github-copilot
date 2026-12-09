@@ -1,4 +1,5 @@
-import { App, Component, MarkdownRenderer } from "obsidian";
+import { Notice } from "obsidian";
+import { App, Component, MarkdownRenderer } from "../__mocks__/obsidian";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createChatStore, type ChatMessage } from "../store/chatStore";
@@ -6,9 +7,15 @@ import { Markdown } from "./Markdown";
 import { MessageBubble } from "./MessageBubble";
 import { PluginContext, type PluginContextValue } from "./context";
 
+vi.mock("obsidian", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../__mocks__/obsidian")>(),
+  Notice: vi.fn(function () {}),
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.mocked(Notice).mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -72,6 +79,39 @@ it("copies a finished response", async () => {
   expect(writeText).toHaveBeenCalledWith("Answer");
 });
 
+it("explains how to copy manually when the clipboard rejects the write", async () => {
+  const user = userEvent.setup();
+  setup({ id: "m", role: "assistant", content: "Answer", toolCalls: [] });
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Clipboard unavailable"));
+  await user.click(screen.getByRole("button", { name: "Copy" }));
+  expect(Notice).toHaveBeenCalledExactlyOnceWith("Could not copy the response. Select the text and copy it manually.");
+  expect(screen.getByText("Answer")).toBeVisible();
+});
+
+it("asks the user to open a note when the response cannot be inserted", async () => {
+  const user = userEvent.setup();
+  const { app, replaceSelection } = setup({ id: "m", role: "assistant", content: "Answer", toolCalls: [] });
+  Object.assign(app.workspace, { activeEditor: null });
+  await user.click(screen.getByRole("button", { name: "Insert into note" }));
+  expect(Notice).toHaveBeenCalledExactlyOnceWith("Open a note to insert into");
+  expect(replaceSelection).not.toHaveBeenCalled();
+});
+
+it("summarizes running tools and abbreviates long targets only in the summary", async () => {
+  const user = userEvent.setup();
+  const query = "a".repeat(61);
+  setup({
+    id: "m", role: "assistant", content: "", toolCalls: [
+      { id: "t", name: "vault_search", status: "running", args: { query } },
+      { id: "u", name: "custom_lookup", status: "done" },
+    ],
+  });
+  const summary = screen.getByText(`Searched vault · ${query.slice(0, 57)}…`);
+  expect(screen.getByText("custom lookup")).toBeVisible();
+  await user.click(summary);
+  expect(screen.getByText(new RegExp(query))).toBeVisible();
+});
+
 it("renders code as text without handing assistant output to Obsidian processors", () => {
   const content = "```dataviewjs\n1\n```\n\n`$= 1` and **bold**";
   setup({ id: "m", role: "assistant", content, toolCalls: [] });
@@ -119,4 +159,31 @@ it("batches streaming markdown updates and renders final content immediately", (
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("only intercepts internal link clicks, including modifier clicks from nested elements", () => {
+  const { app } = setup({
+    id: "m", role: "assistant", content: "Plain **text** and [[Note|Open note]]", toolCalls: [],
+  });
+  const plain = screen.getByText("text");
+  const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+  expect(plain.dispatchEvent(click())).toBe(true);
+  expect(plain.firstChild!.dispatchEvent(click())).toBe(true);
+  expect(app.workspace.openLinkText).not.toHaveBeenCalled();
+
+  const link = screen.getByRole("link", { name: "Open note" });
+  const label = document.createElement("span");
+  label.textContent = link.textContent;
+  link.replaceChildren(label);
+  expect(label.dispatchEvent(click())).toBe(false);
+  expect(app.workspace.openLinkText).toHaveBeenCalledExactlyOnceWith("Note", "", true);
+});
+
+it("uses the link href when the rendered internal link has no data-href", () => {
+  const { app } = setup({ id: "m", role: "assistant", content: "[[Note]]", toolCalls: [] });
+  const link = screen.getByRole("link", { name: "Note" });
+  link.removeAttribute("data-href");
+  link.setAttribute("href", "Note");
+  expect(link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))).toBe(false);
+  expect(app.workspace.openLinkText).toHaveBeenCalledExactlyOnceWith("Note", "", false);
 });

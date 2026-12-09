@@ -1,4 +1,4 @@
-import { App, Component, TFile } from "obsidian";
+import { App, Component, TFile } from "../__mocks__/obsidian";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { classifyError, failure } from "../services/errors";
@@ -52,12 +52,16 @@ it("shows connection failures and invokes reconnect", async () => {
   expect(service.reconnect).toHaveBeenCalledOnce();
 });
 
-it("routes a permission decision to the current prompt", async () => {
+it.each([
+  { button: "Deny", decision: "deny" },
+  { button: "Allow", decision: "once" },
+  { button: "Allow for this chat", decision: "session" },
+])("routes $button to the current prompt", async ({ button, decision }) => {
   const user = userEvent.setup();
   const { store, service } = setup();
-  store.setState({ permission: { id: "request-1", kind: "write", title: "Edit note" } });
-  await user.click(await screen.findByRole("button", { name: "Deny" }));
-  expect(service.resolvePermission).toHaveBeenCalledWith("request-1", "deny");
+  store.setState({ permission: { id: "request-1", kind: "custom-tool", title: "Edit note", sessionKey: "tool:vault_edit_note" } });
+  await user.click(await screen.findByRole("button", { name: button }));
+  expect(service.resolvePermission).toHaveBeenCalledWith("request-1", decision);
 });
 
 it("offers setup docs and opens settings from the setup banner", async () => {

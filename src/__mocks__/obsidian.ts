@@ -61,14 +61,14 @@ export class App {
     configDir: ".obsidian",
     getFileByPath: vi.fn(),
     getAbstractFileByPath: vi.fn(),
-    getMarkdownFiles: vi.fn(() => []),
+    getMarkdownFiles: vi.fn<() => TFile[]>(() => []),
     getRoot: vi.fn(() => new TFolder("")),
-    cachedRead: vi.fn(async () => ""),
+    cachedRead: vi.fn(async (_file: TFile) => ""),
     create: vi.fn(),
     modify: vi.fn(),
     process: vi.fn(),
     createFolder: vi.fn(),
   };
-  workspace = { getActiveFile: vi.fn(() => null), openLinkText: vi.fn(), on: vi.fn(() => ({})), offref: vi.fn() };
-  metadataCache = { getFileCache: vi.fn(() => null) };
+  workspace = { getActiveFile: vi.fn<() => TFile | null>(() => null), openLinkText: vi.fn(), on: vi.fn(() => ({})), offref: vi.fn() };
+  metadataCache = { getFileCache: vi.fn<(_file: TFile) => import("obsidian").CachedMetadata | null>(() => null) };
 }

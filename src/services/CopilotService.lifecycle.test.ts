@@ -1,8 +1,8 @@
-import { App, TFile } from "obsidian";
+import { App, TFile } from "../__mocks__/obsidian";
 import { createChatStore } from "../store/chatStore";
 import { createVaultTools } from "../tools/vaultTools";
 import { DEFAULT_SETTINGS } from "../types/settings";
-import { CopilotService, type CopilotDependencies } from "./CopilotService";
+import { CopilotService, TimeoutError, type CopilotDependencies } from "./CopilotService";
 import { failure } from "./errors";
 import { Logger } from "./logger";
 
@@ -23,7 +23,7 @@ const resolveCliPath = vi.fn<CopilotDependencies["resolveCli"]>(() => ({ path: "
 const resolveNodePath = vi.fn<CopilotDependencies["resolveNode"]>(() => ({ path: "/usr/bin/node" }));
 const createBridge = vi.fn<CreateBridge>((_node, _env, callbacks) => {
   bridge.callbacks = { ...callbacks, disconnected: () => callbacks.disconnected?.() };
-  return { call: bridge.call, terminate: bridge.terminate, canStop: true, nodeVersion: "24.1.0" };
+  return { call: bridge.call, terminate: bridge.terminate, canStop: true, startupHint: undefined, nodeVersion: "24.1.0" };
 });
 
 const make = (deps: Partial<CopilotDependencies> = {}) => {
@@ -33,7 +33,7 @@ const make = (deps: Partial<CopilotDependencies> = {}) => {
   const saveModel = vi.fn(async () => { settings.model = ""; });
   const logger = new Logger(() => "off");
   const log = vi.spyOn(logger, "log");
-  const service = new CopilotService(app, store, () => settings, logger, {
+  const service = new CopilotService(app as unknown as import("obsidian").App, store, () => settings, logger, {
     saveDefaultModel: saveModel, createBridge, resolveCli: resolveCliPath, resolveNode: resolveNodePath, ...deps,
   });
   return { app, store, settings, service, log, saveModel };
@@ -182,6 +182,62 @@ it("switches models in an open session and marks failures for a later reopen", a
   await service.send("Second");
   expect(bridge.call).toHaveBeenCalledWith("close", "session-1");
   expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({ model: "example" }), expect.any(Array), "session-1");
+  await service.dispose();
+});
+
+it.each([
+  { duringTurn: true, model: "example", expected: { model: "example" } },
+  { duringTurn: false, model: "fusion:high", expected: { model: "auto", fusionTier: "high" } },
+])("reopens an existing chat for $model (active turn: $duringTurn)", async ({ duringTurn, model, expected }) => {
+  const { store, service, settings } = make();
+  await service.connect();
+  await service.send("First");
+  const emit = (type: string, data?: object) => bridge.callbacks!.event("session-1", { type, data });
+  if (!duringTurn) emit("session.idle");
+
+  settings.model = model;
+  await service.setModel(model);
+  expect(store.getState()).toMatchObject({ model, busy: duringTurn });
+  expect(bridge.call.mock.calls.map(([method]) => method)).toEqual(["connect", "open", "send"]);
+
+  if (duringTurn) {
+    emit("assistant.message_delta", { deltaContent: "First response" });
+    expect(store.getState().messages.at(-1)?.content).toBe("First response");
+    emit("session.idle");
+  }
+
+  bridge.call.mockImplementation(async (method) => method === "open" ? "new-session" : undefined);
+  await expect(service.send("Second")).resolves.toBe(true);
+  expect(bridge.call.mock.calls.slice(-3)).toEqual([
+    ["close", "session-1"],
+    ["open", expect.objectContaining(expected), expect.any(Array), "session-1"],
+    ["send", "new-session", "Second"],
+  ]);
+  expect(store.getState().messages.filter(({ role }) => role === "user").map(({ content }) => content))
+    .toEqual(["First", "Second"]);
+  await service.dispose();
+});
+
+it("keeps reasoning separate from the answer while displaying intent and Fusion progress", async () => {
+  const { store, service } = make();
+  await service.connect();
+  await service.send("Explain this");
+  const emit = (type: string, data?: object) => bridge.callbacks!.event("session-1", { type, data });
+  const assistant = () => store.getState().messages.at(-1);
+
+  emit("assistant.intent", { intent: "Comparing notes" });
+  expect(assistant()?.status).toBe("Comparing notes…");
+  emit("assistant.fusion_phase_started", { phaseKind: "synthesis", model: "example" });
+  expect(assistant()?.status).toBe("Fusion · synthesis · example");
+  emit("session.auto_mode_resolved", { chosenModel: "example" });
+  expect(assistant()?.model).toBe("example");
+  emit("assistant.reasoning_delta", { deltaContent: "One" });
+  emit("assistant.reasoning_delta", { deltaContent: " and two" });
+  expect(assistant()).toMatchObject({ content: "", reasoning: "One and two", streaming: true });
+
+  emit("assistant.message_delta", { deltaContent: "The answer" });
+  emit("session.idle");
+  expect(assistant()).toMatchObject({ content: "The answer", reasoning: "One and two", streaming: false });
   await service.dispose();
 });
 
@@ -460,6 +516,77 @@ it("uses injected environment, tools, clock, and timers for a turn", async () =>
     await expect(decision).resolves.toEqual({ kind: "denied-interactively-by-user" });
     expect(clearTimeout).toHaveBeenCalledWith(7);
   } finally {
+    await service.dispose();
+  }
+});
+
+it.each(["send timeout", "abort failure", "close failure"])("recovers from a %s and accepts the next prompt", async (failureMode) => {
+  const { service, store } = make();
+  let connectionCount = 0;
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "connect") {
+      connectionCount++;
+      return { authenticated: true, catalog: { models: [] } };
+    }
+    if (method === "open") return `session-${connectionCount}`;
+    if (connectionCount !== 1) return;
+    if (method === "send" && failureMode === "send timeout") throw new TimeoutError("Sending", 10);
+    if (method === "abort" && failureMode === "abort failure") throw new Error("Abort failed");
+    if (method === "close" && failureMode === "close failure") throw new Error("Close failed");
+  });
+  try {
+    await service.connect();
+    await service.send("First");
+    if (failureMode === "abort failure") await service.stop();
+    if (failureMode === "close failure") await service.newChat();
+    expect(store.getState()).toMatchObject({ connection: "ready", busy: false });
+    expect(connectionCount).toBe(2);
+    if (failureMode === "close failure") expect(store.getState().messages).toEqual([]);
+    if (failureMode === "send timeout") {
+      expect(store.getState().messages.at(-1)?.error?.kind).toBe("timeout");
+    }
+
+    await expect(service.send("Second")).resolves.toBe(true);
+    bridge.callbacks!.event("session-2", { type: "assistant.message_delta", data: { deltaContent: "Recovered" } });
+    bridge.callbacks!.event("session-2", { type: "session.idle" });
+    expect(store.getState().messages.at(-1)).toMatchObject({ content: "Recovered", streaming: false });
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("clears a pending open without sending the cancelled prompt or resuming that session", async () => {
+  const { service, store } = make();
+  const opened = Promise.withResolvers<string>();
+  const started = Promise.withResolvers<void>();
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "connect") return { authenticated: true, catalog: { models: [] } };
+    if (method === "open") {
+      started.resolve();
+      return opened.promise;
+    }
+  });
+  try {
+    await service.connect();
+    const sending = service.send("Discard this");
+    await started.promise;
+    const clearing = service.newChat();
+    expect(service.newChat()).toBe(clearing);
+    await expect(service.send("Too early")).resolves.toBe(false);
+    opened.resolve("cancelled");
+    await Promise.all([sending, clearing]);
+    expect(store.getState()).toMatchObject({ messages: [], busy: false });
+    expect(bridge.call.mock.calls.map(([method]) => method)).toEqual(["connect", "open", "close"]);
+
+    bridge.call.mockImplementation(async (method: string) => method === "open" ? "fresh" : undefined);
+    await service.send("Keep this");
+    expect(bridge.call.mock.calls.slice(-2)).toEqual([
+      ["open", expect.any(Object), expect.any(Array)],
+      ["send", "fresh", "Keep this"],
+    ]);
+    expect(store.getState().messages.filter(({ role }) => role === "user").map(({ content }) => content)).toEqual(["Keep this"]);
+  } finally {
+    opened.resolve("cancelled");
     await service.dispose();
   }
 });

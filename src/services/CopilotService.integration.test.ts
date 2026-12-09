@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { App, FileSystemAdapter } from "obsidian";
+import { App, FileSystemAdapter } from "../__mocks__/obsidian";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -69,7 +69,7 @@ async function create(mode: string, patch: Partial<typeof DEFAULT_SETTINGS> = {}
   const store = createChatStore({ model: settings.model });
   const app = new App();
   app.vault.adapter = new FileSystemAdapter(directory);
-  const service = new CopilotService(app, store, () => settings, new Logger(() => "off"), { saveDefaultModel: async () => { settings.model = ""; } });
+  const service = new CopilotService(app as unknown as import("obsidian").App, store, () => settings, new Logger(() => "off"), { saveDefaultModel: async () => { settings.model = ""; } });
   services.push(service);
   return { store, service, settings };
 }
