@@ -136,3 +136,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 #### Clipboard access
 
 - The Copy button writes an assistant response to the clipboard. Copy diagnostics writes the version and error fields listed above. The plugin does not read the clipboard.
+
+#### Electron access
+
+The plugin uses the browser clipboard API for its copy buttons. It does not load Electron's clipboard, shell, or remote APIs.

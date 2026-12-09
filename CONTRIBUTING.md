@@ -45,8 +45,8 @@ The Ubuntu CI job runs the official
 with scanner lint and strict policy enforcement. It validates the manifest and
 repository, checks the built bundle, and runs Obsidian's Stylelint and type-aware
 ESLint configurations. The hosted community directory also checks published
-releases. CI gives the Action its own checkout and dependencies because the
-Action's older Obsidian ESLint plugin uses a different API cache format.
+releases. The separate scanner job uses a fresh dependency install because the Action's
+older Obsidian ESLint plugin uses a different API cache format.
 
 Local lint treats warnings as errors and uses Obsidian's recommended type-checked
 rules, including `@typescript-eslint/unbound-method`. The local
@@ -60,13 +60,17 @@ level.
 Run the supplemental checks from the repository root:
 
 ```bash
+node --test scripts/behaviour-inventory.test.mjs
 node scripts/check-behaviour.mjs
 npm audit --audit-level=none
 npm audit --omit=dev --audit-level=moderate
 ```
 
-The behavior inventory reports filesystem and child-process imports, clipboard
-references, and vault enumeration in the plugin source. Each allowed file and
+The behavior inventory and local ESLint rule share the same TypeScript AST check.
+It reports filesystem, child-process, and Electron module loads, clipboard
+references, and vault enumeration in the plugin source. Module loaders require
+a statically resolvable name. String literals, concatenation, template literals,
+and constants are supported. Each allowed file and
 category points to its README disclosure. If a change needs an additional
 allowance, update the corresponding disclosure and the allowlist together.
 The full audit reports development advisories. The production audit gates on

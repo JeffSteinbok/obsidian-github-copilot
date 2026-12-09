@@ -46,6 +46,7 @@ jobs:
         continue-on-error: true
       - name: Enforce production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
+      - run: node --test scripts/behaviour-inventory.test.mjs
       - run: node scripts/check-behaviour.mjs
       - name: Compare two clean production builds
         run: |
