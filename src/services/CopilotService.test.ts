@@ -51,15 +51,17 @@ describe("CopilotService.onEvent", () => {
 });
 
 describe("permissions", () => {
-  it("skips approval for in-app note edits only when enabled", async () => {
+  it("skips approval for in-app note changes only when enabled", async () => {
     const edit = { kind: "custom-tool", toolName: "vault_edit_note" };
     const { store, service } = make({ ...DEFAULT_SETTINGS, allowNoteEditsWithoutApproval: true });
-    expect(await (service as any).onPermission(edit)).toMatchObject({ kind: "approved" });
+    for (const toolName of ["vault_create_note", "vault_edit_note", "vault_append_note"]) {
+      expect(await (service as any).onPermission({ kind: "custom-tool", toolName })).toMatchObject({ kind: "approved" });
+    }
     expect(store.getState().permission).toBeUndefined();
 
     for (const request of [
-      { kind: "custom-tool", toolName: "vault_create_note" },
       { kind: "write", fileName: "note.md" },
+      { kind: "custom-tool", toolName: "vault_edit_note", managedApprovalRequired: true },
     ]) {
       const result = (service as any).onPermission(request);
       const prompt = store.getState().permission;

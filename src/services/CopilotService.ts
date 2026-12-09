@@ -380,7 +380,8 @@ export class CopilotService {
     if ("requestSandboxBypass" in req && req.requestSandboxBypass) {
       return DENIED;
     }
-    if (!managed && req.kind === "custom-tool" && req.toolName === "vault_edit_note" &&
+    // The opt-in covers only note changes made through Obsidian's API, never raw CLI file writes.
+    if (!managed && req.kind === "custom-tool" && WRITE_TOOL_NAMES.some((name) => name === req.toolName) &&
       this.getSettings().allowNoteEditsWithoutApproval === true) return APPROVED;
     if (info.sessionKey && this.sessionApprovals.has(info.sessionKey)) return APPROVED;
 

@@ -15,7 +15,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 - **Copilot Fusion** — pick Fusion Standard, High or Max (plus Auto and every model your plan allows) from the model picker.
 - **Agent chat** — Copilot can read, search, create and edit Markdown notes. Changes require approval by default.
 - **Vault-native tools** — search by title, heading, tag, alias or content; read, list, create, edit and append through Obsidian's vault API. Vault tools don't access hidden, linked or configuration files.
-- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note edits without approval** in plugin settings to skip prompts for edits to existing notes through Obsidian's note-editing tool. Other permissions are unchanged.
+- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts when Copilot creates, edits or appends to Markdown notes through Obsidian. Raw file writes, shell commands and other tools still ask.
 - **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.
 - **Your Copilot setup** — optionally loads your `~/.copilot` MCP servers, skills and agents.
 
