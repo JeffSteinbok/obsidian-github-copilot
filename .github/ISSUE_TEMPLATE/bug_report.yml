@@ -1,0 +1,69 @@
+name: 🐛 Bug report
+description: Report a reproducible issue with GitHub Copilot for Obsidian
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please avoid including prompts, note contents, credentials, or other sensitive information in logs.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Find this in Settings → Community plugins → GitHub Copilot.
+      placeholder: "e.g. 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: obsidian-version
+    attributes:
+      label: Obsidian version
+      placeholder: "e.g. 1.8.10"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Desktop platform
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: runtime-versions
+    attributes:
+      label: Copilot CLI and Node.js versions
+      description: If known; the CLI version is shown in plugin settings after connecting.
+      placeholder: "Copilot CLI x.y.z, Node.js x.y.z"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      placeholder: A clear description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Choose ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant diagnostic logs
+      description: Optional. Enable diagnostic logging in Settings → GitHub Copilot and copy relevant entries from the local log folder shown there. Redact personal paths and never include prompts, note content, tokens, or credentials.
+      render: text

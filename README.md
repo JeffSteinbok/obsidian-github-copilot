@@ -2,6 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Obsidian Desktop: 1.15.1+](https://img.shields.io/badge/Obsidian%20Desktop-1.15.1%2B-purple)](#requirements)
+[![CI](https://github.com/JeffSteinbok/obsidian-github-copilot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JeffSteinbok/obsidian-github-copilot/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/JeffSteinbok/obsidian-github-copilot)](https://github.com/JeffSteinbok/obsidian-github-copilot/releases/latest)
 
 A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the official
 [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and your local Copilot CLI.
