@@ -62,8 +62,14 @@ it("connects once, opens a session lazily, and reuses it across turns", async ()
   await service.send("  Summarize  ", { includeActiveNote: true });
   expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({
     workingDirectory: "/vault",
+    systemMessage: expect.objectContaining({ content: expect.stringContaining("Use text_count") }),
+  }), expect.arrayContaining([expect.objectContaining({ name: "text_count", skipPermission: true })]));
+  expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({
     systemMessage: expect.objectContaining({ content: expect.stringContaining("Use concise notes.") }),
   }), expect.any(Array));
+  await expect(bridge.callbacks!.tool("text_count", { text: "123", maxCharacters: 2 })).resolves.toBe(
+    '{"characters":3,"utf16CodeUnits":3,"maxCharacters":2,"withinLimit":false,"withinUtf16Limit":false}',
+  );
   expect(bridge.call).toHaveBeenCalledWith("send", "session-1", expect.stringContaining("Notes/Today.md"));
   bridge.callbacks!.event("session-1", { type: "assistant.message", data: { messageId: "a", content: "Summary" } });
   bridge.callbacks!.event("session-1", { type: "session.idle" });

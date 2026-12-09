@@ -1,5 +1,6 @@
 import type { CopilotVaultSettings } from "../types/settings";
 import { createVaultTools } from "../tools/vaultTools";
+import { createTextTools } from "../tools/textTools";
 import { buildChildEnvironment, resolveCliPath, resolveNodePath } from "./cliPath";
 import { pathFailure, type CopilotError } from "./errors";
 import { SdkBridge } from "./SdkBridge";
@@ -33,7 +34,7 @@ export function resolveDependencies(overrides: Partial<CopilotDependencies>): Co
     createBridge: (...args) => new SdkBridge(...args),
     resolveCli: resolveCliPath,
     resolveNode: resolveNodePath,
-    createTools: createVaultTools,
+    createTools: (app) => [...createVaultTools(app), ...createTextTools()],
     env: process.env,
     now: () => Date.now(),
     ...overrides,
