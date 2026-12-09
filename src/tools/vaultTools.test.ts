@@ -29,7 +29,8 @@ describe("vault_edit_note", () => {
 
   it("replaces a unique passage", async () => {
     const { edit, get } = setup("one two three");
-    await edit.handler({ path: "a.md", find: "two", replace: "2" });
+    await expect(edit.handler({ path: "a.md", find: "two", replace: "2" }))
+      .resolves.toBe("Edited a.md\n\nPrevious content:\none two three");
     expect(get()).toBe("one 2 three");
   });
 
@@ -137,7 +138,7 @@ describe("vault tools", () => {
     const file = new TFile("note.md");
     app.vault.getAbstractFileByPath.mockReturnValue(file);
     app.vault.process.mockImplementation(async (_file: TFile, callback: (text: string) => string) => callback(initial));
-    expect(await tool("vault_append_note")({ path: "note", content: "added" })).toBe("Appended to note.md");
+    expect(await tool("vault_append_note")({ path: "note", content: "added" })).toBe(`Appended to note.md\n\nPrevious content:\n${initial}`);
     await expect(app.vault.process.mock.results[0].value).resolves.toBe(expected);
     expect(app.vault.create).not.toHaveBeenCalled();
   });

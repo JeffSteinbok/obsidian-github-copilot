@@ -75,10 +75,16 @@ async function run(call: Call<SdkCommands>) {
       let sessionId: string | undefined;
       const config: Parameters<CopilotClient["createSession"]>[0] = {
         ...options,
-        tools: { definitions: definitions.map((tool) => ({
-          ...tool,
-          handler: (args) => requestRenderer({ kind: "call", id: nextId++, method: "tool", args: [tool.name, args] }),
-        })) },
+        tools: {
+          availableTools: [
+            ...definitions.map(({ name }) => `custom:${name}`),
+            ...(options.enableConfigDiscovery ? ["mcp:*"] : []),
+          ],
+          definitions: definitions.map((tool) => ({
+            ...tool,
+            handler: (args) => requestRenderer({ kind: "call", id: nextId++, method: "tool", args: [tool.name, args] }),
+          })),
+        },
         permissions: {
           onRequest: async (request) => await requestRenderer({
             kind: "call", id: nextId++, method: "permission", args: [request],

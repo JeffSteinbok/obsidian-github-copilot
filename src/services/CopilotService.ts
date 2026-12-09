@@ -363,7 +363,17 @@ export class CopilotService {
         };
       case "custom-tool":
         if (WRITE_TOOL_NAMES.some((name) => name === req.toolName)) {
-          return { title: humanizeTool(req.toolName), detail: stringify(req.args, 1500), sessionKey: `tool:${req.toolName}` };
+          const args = req.args;
+          const targetedEdit = typeof args === "object" && args !== null &&
+            "find" in args && typeof args.find === "string" && args.find.length > 0 &&
+            "replace" in args && typeof args.replace === "string" &&
+            (!("content" in args) || args.content === undefined);
+          const fullReplacement = req.toolName === "vault_edit_note" && !targetedEdit;
+          return {
+            title: fullReplacement ? "Replace entire note" : humanizeTool(req.toolName),
+            detail: stringify(args, 1500),
+            sessionKey: fullReplacement ? undefined : `tool:${req.toolName}`,
+          };
         }
         return undefined;
       default:
@@ -380,8 +390,7 @@ export class CopilotService {
     if ("requestSandboxBypass" in req && req.requestSandboxBypass) {
       return DENIED;
     }
-    // The opt-in covers only note changes made through Obsidian's API, never raw CLI file writes.
-    if (!managed && req.kind === "custom-tool" && WRITE_TOOL_NAMES.some((name) => name === req.toolName) &&
+    if (req.kind === "custom-tool" && info.sessionKey &&
       this.getSettings().allowNoteEditsWithoutApproval === true) return APPROVED;
     if (info.sessionKey && this.sessionApprovals.has(info.sessionKey)) return APPROVED;
 

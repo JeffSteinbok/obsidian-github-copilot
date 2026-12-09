@@ -289,13 +289,15 @@ export function createVaultTools(app: App) {
         const find = textArg(args.find, "find");
         const replace = textArg(args.replace, "replace");
         if (!find || args.content !== undefined) throw new Error("Provide either a non-empty find and replace, or full content.");
+        let previous = "";
         await app.vault.process(file, (text) => {
+          previous = text;
           const position = text.indexOf(find);
           if (position < 0) throw new Error("`find` text not found.");
           if (text.indexOf(find, position + 1) >= 0) throw new Error("`find` text occurs more than once; make it unique.");
           return text.slice(0, position) + replace + text.slice(position + find.length);
         });
-        return `Edited ${file.path}`;
+        return `Edited ${file.path}\n\nPrevious content:\n${truncate(previous)}`;
       }
       if (typeof args.content !== "string") throw new Error("Provide find/replace or content.");
       await app.vault.modify(file, args.content);
@@ -321,8 +323,12 @@ export function createVaultTools(app: App) {
       const existing = app.vault.getAbstractFileByPath(path);
       if (existing instanceof TExternalFile) throw new Error("Only vault notes can be edited.");
       if (existing instanceof TFile) {
-        await app.vault.process(existing, (text) => (text.endsWith("\n") || !text ? text : `${text}\n`) + content);
-        return `Appended to ${path}`;
+        let previous = "";
+        await app.vault.process(existing, (text) => {
+          previous = text;
+          return (text.endsWith("\n") || !text ? text : `${text}\n`) + content;
+        });
+        return `Appended to ${path}\n\nPrevious content:\n${truncate(previous)}`;
       }
       await ensureFolder(app, path);
       await app.vault.create(path, content);

@@ -19,9 +19,9 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 - **Copilot Fusion** — pick Fusion Standard, High or Max (plus Auto and every model your plan allows) from the model picker.
 - **Agent chat** — Copilot can read, search, create and edit Markdown notes. Changes require approval by default.
 - **Vault-native tools** — search by title, heading, tag, alias or content; read, list, create, edit and append through Obsidian's vault API. Vault tools don't access hidden, linked or configuration files.
-- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts when Copilot creates, edits or appends to Markdown notes through Obsidian. Raw file writes, shell commands and other tools still ask.
+- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts for creating notes, appending text, and replacing one exact passage. Full-note replacements always require approval. Passage edits and appends include a copy of the previous content in the tool result, which may be truncated for long notes.
 - **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.
-- **Your Copilot setup** — optionally loads your `~/.copilot` MCP servers, skills and agents.
+- **Your Copilot setup** — optionally loads your `~/.copilot` MCP servers, skills and agents. Executable path overrides are stored on the current device.
 
 ## Requirements
 
@@ -87,5 +87,6 @@ releases, so the beta workflow leaves it unchanged.
 
 - The plugin requires a GitHub account with an active Copilot subscription. It sends requests through your local Copilot CLI. Prompts, selected text and information the agent reads may be sent to the Copilot service. When enabled, the current-note toggle attaches the note path to new messages.
 - The plugin writes diagnostic logs outside the vault to the local log folder shown in settings. It also writes a temporary SDK host script to the operating system's temporary directory when connecting to the CLI.
-- The plugin's vault tools read notes without prompting. The CLI runs with your vault as its working directory, and its built-in tools may also read vault files without prompting. Approval prompts for actions such as file writes, shell commands and web fetches appear in chat. **Allow note changes without approval** skips prompts for changes made through the plugin's vault tools. If you approve an eligible tool for the session, later uses of that tool in the same session skip the prompt. User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
-- Rendered answers can load remote content such as images from external servers.
+- The CLI runs with your vault as its working directory. Chat sessions expose the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. The vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in chat sessions.
+- Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. Full-note replacements always prompt. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
+- Assistant Markdown is sanitized and rendered independently of Obsidian's Markdown processors. Remote Markdown images appear as links and only open when clicked.
