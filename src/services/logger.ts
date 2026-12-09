@@ -23,9 +23,12 @@ export class Logger {
   constructor(private readonly level: () => LogLevel, private readonly directory = logDirectory()) {}
 
   log(level: EnabledLevel, event: string, fields: Record<string, LogValue> = {}): void {
-    if (LOG_LEVELS.indexOf(level) > LOG_LEVELS.indexOf(this.level())) return;
+    const configuredLevel = this.level();
+    if (LOG_LEVELS.indexOf(level) > LOG_LEVELS.indexOf(configuredLevel)) return;
     const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
-    console[level](`[GitHub Copilot] ${line}`);
+    if (configuredLevel === "debug" || level === "error") {
+      console[level](`[GitHub Copilot] ${line}`);
+    }
     if (Buffer.byteLength(line) + 1 > MAX_BYTES) return;
     try {
       mkdirSync(this.directory, { recursive: true, mode: 0o700 });
@@ -46,8 +49,10 @@ export class Logger {
       }
       this.warned = false;
     } catch {
-      if (!this.warned) console.warn("[GitHub Copilot] Could not write the local diagnostic log.");
-      this.warned = true;
+      if (configuredLevel === "debug" && !this.warned) {
+        console.warn("[GitHub Copilot] Could not write the local diagnostic log.");
+        this.warned = true;
+      }
     }
   }
 }
