@@ -12,6 +12,7 @@ const FRIENDLY: Record<string, string> = {
   vault_create_note: "Created note",
   vault_edit_note: "Edited note",
   vault_append_note: "Appended to note",
+  text_count: "Counted text",
   view: "Viewed file",
   grep: "Searched files",
   glob: "Found files",
