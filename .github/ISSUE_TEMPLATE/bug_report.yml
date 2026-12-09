@@ -38,6 +38,10 @@ body:
       label: Copilot CLI and Node.js versions
       description: If known; the CLI version is shown in plugin settings after connecting.
       placeholder: "Copilot CLI x.y.z, Node.js x.y.z"
+  - type: input
+    id: error-kind
+    attributes:
+      label: Error kind shown by the plugin
   - type: textarea
     id: description
     attributes:

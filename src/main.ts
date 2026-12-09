@@ -36,13 +36,14 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     if (local == null) this.app.saveLocalStorage(this.pathsStorageKey, paths);
     if (hasLegacyPaths) await this.saveData(synced);
     this.store = createChatStore({ model: this.settings.model });
-    this.service = new CopilotService(this.app, this.store, () => this.settings);
+    this.service = new CopilotService(this.app, this.store, () => this.settings, undefined, () => this.updateSettings({ model: "" }));
 
     this.registerView(
       VIEW_TYPE_COPILOT_VAULT,
       (leaf) =>
         new ChatView(leaf, {
           app: this.app,
+          pluginVersion: this.manifest.version,
           service: this.service,
           store: this.store,
           settings: () => this.settings,

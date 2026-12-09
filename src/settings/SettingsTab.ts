@@ -1,10 +1,15 @@
-import { PluginSettingTab, type App, type SettingDefinitionItem } from "obsidian";
+import { PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
-import { resolveCliPath, resolveNodePath } from "../services/cliPath";
+import { errorActions } from "../components/ErrorCallout";
+import { pathFailure } from "../services/errors";
+import { docsUrl } from "../services/docs";
+import { resolveCliPath, resolveNodePath, type PathResolution } from "../services/cliPath";
 import { LOG_LEVELS, logDirectory } from "../services/logger";
 import { FALLBACK_MODEL_OPTIONS, labelFor } from "../services/models";
 
 export class CopilotVaultSettingTab extends PluginSettingTab {
+  private unsubscribeStatus?: () => void;
+
   constructor(app: App, private readonly plugin: GitHubCopilotVaultPlugin) {
     super(app, plugin);
   }
@@ -15,17 +20,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
       {
         name: "Connection status",
         searchable: false,
-        render: (setting) => {
-          setting.settingEl.addClass("gcv-settings-status");
-          const state = plugin.store.getState();
-          setting.setDesc(
-            state.connection === "ready"
-              ? `Connected · Copilot CLI ${state.cliVersion ?? ""}${state.login ? ` · signed in as ${state.login}` : ""}`
-              : state.connection === "error"
-                ? `Not connected: ${state.connectionError ?? "unknown error"}`
-                : "Not connected yet. Open the Copilot panel to start.",
-          );
-        },
+        render: (setting) => this.renderStatus(setting),
       },
       {
         type: "group",
@@ -35,24 +30,27 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             name: "Node.js path",
             desc: "Leave empty to auto-detect, or enter the full path to standalone Node.js 22.12 or newer.",
             render: (setting) => {
-              const nodePath = resolveNodePath(plugin.settings.nodePath);
-              if (nodePath) setting.setDesc(`Executable: ${nodePath}`);
-              setting.addText((text) => text.setValue(plugin.settings.nodePath)
-                .onChange((value) => plugin.updateSettings({ nodePath: value.trim() })));
+              this.showPath(setting, resolveNodePath(plugin.settings.nodePath), "node");
+              setting.addText((text) => text.setValue(plugin.settings.nodePath).onChange(async (value) => {
+                const nodePath = value.trim();
+                this.showPath(setting, resolveNodePath(nodePath), "node");
+                await plugin.updateSettings({ nodePath });
+              }));
             },
           },
           {
             name: "Copilot CLI path",
             desc: "Leave empty to auto-detect.",
             render: (setting) => {
-              const detected = resolveCliPath(plugin.settings.cliPath);
-              setting.setDesc(detected
-                ? `Leave empty to auto-detect. Detected: ${detected}`
-                : "Leave empty to auto-detect. No CLI found in common locations.");
+              this.showPath(setting, resolveCliPath(plugin.settings.cliPath), "cli");
               setting.addText((text) => text
                 .setPlaceholder("~/.local/bin/copilot")
                 .setValue(plugin.settings.cliPath)
-                .onChange((value) => plugin.updateSettings({ cliPath: value.trim() })));
+                .onChange(async (value) => {
+                  const cliPath = value.trim();
+                  this.showPath(setting, resolveCliPath(cliPath), "cli");
+                  await plugin.updateSettings({ cliPath });
+                }));
               setting.addButton((btn) => btn.setButtonText("Reconnect").onClick(async () => {
                 await plugin.service.reconnect();
                 this.update();
@@ -144,6 +142,71 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
         ],
       },
+      {
+        name: "Having trouble?",
+        render: (setting) => this.addActions(setting, {
+          docs: "troubleshooting", actions: ["open-docs", "report-bug", "copy-diagnostics"],
+        }),
+      },
     ];
+  }
+
+  override hide(): void {
+    this.unsubscribeStatus?.();
+    this.unsubscribeStatus = undefined;
+    super.hide();
+  }
+
+  private renderStatus(setting: Setting): void {
+    this.unsubscribeStatus?.();
+    const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
+      const versions = [
+        state.cliVersion && `Copilot CLI ${state.cliVersion}`,
+        state.nodeVersion && `Node.js ${state.nodeVersion}`,
+      ].filter(Boolean);
+      const status = state.connection === "ready"
+        ? ["Connected", ...versions, state.login && `signed in as ${state.login}`].filter(Boolean).join(" · ")
+        : state.connectionError?.message ?? (state.connection === "starting" ? "Starting Copilot…" : "Open the Copilot panel to connect.");
+      setting.setDesc(state.connection !== "ready" && versions.length ? `${status} (${versions.join(" · ")})` : status);
+      setting.controlEl.empty();
+      const stateIcons = { ready: "check-circle-2", error: "alert-triangle", starting: "loader", idle: "info" };
+      const icon = setting.controlEl.createSpan({ cls: state.connection === "starting" ? "gcv-spin" : undefined });
+      icon.setAttribute("aria-hidden", "true");
+      setIcon(icon, stateIcons[state.connection]);
+      if (state.connectionError) this.addActions(setting, state.connectionError);
+    };
+    setting.settingEl.addClass("gcv-settings-status");
+    render(this.plugin.store.getState());
+    this.unsubscribeStatus = this.plugin.store.subscribe((state, previous) => {
+      if (state.connection !== previous.connection || state.connectionError !== previous.connectionError ||
+          state.cliVersion !== previous.cliVersion || state.nodeVersion !== previous.nodeVersion) render(state);
+    });
+  }
+
+  private showPath(setting: Setting, result: PathResolution, runtime: "cli" | "node"): void {
+    if ("problem" in result) {
+      const error = pathFailure(result, runtime);
+      setting.setDesc(error.message);
+      setting.descEl.createEl("a", { text: " Open docs", href: docsUrl(error.docs), cls: "external-link" })
+        .setAttrs({ target: "_blank", rel: "noopener noreferrer" });
+    } else {
+      setting.setDesc(`Leave empty to auto-detect. Executable: ${result.path}`);
+    }
+  }
+
+  private addActions(setting: Setting, error: Parameters<typeof errorActions>[0]): void {
+    for (const { action, label, target } of errorActions(error, {
+      service: this.plugin.service, state: this.plugin.store.getState(), pluginVersion: this.plugin.manifest.version,
+    })) {
+      if (typeof target === "string") {
+        setting.controlEl.createEl("a", { text: label, href: target, cls: "external-link" })
+          .setAttrs({ target: "_blank", rel: "noopener noreferrer" });
+      } else {
+        setting.addButton((button) => button.setButtonText(label).onClick(async () => {
+          await target();
+          if (action === "reconnect") this.update();
+        }));
+      }
+    }
   }
 }

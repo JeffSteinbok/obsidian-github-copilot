@@ -30,6 +30,7 @@ export class FileSystemAdapter {
 }
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+export const apiVersion = "1.14.4";
 export const setIcon = vi.fn();
 export const addIcon = vi.fn();
 export const setTooltip = vi.fn();
@@ -50,6 +51,7 @@ export class ItemView extends Component {
 export class Plugin extends Component {}
 export class PluginSettingTab {
   containerEl = document.createElement("div");
+  hide() {}
 }
 export class Setting {}
 

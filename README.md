@@ -64,10 +64,52 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 
 ## Troubleshooting
 
+### Diagnostic logs
+
 1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
 2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. With **Debug** selected, all entries also appear in Obsidian's developer console. Other enabled levels show only errors in the console, and **Off** disables logging.
 3. Include relevant entries with a bug report after reviewing and redacting personal paths or other sensitive information. The plugin logs connection stages and error codes, not transcripts, credentials, note contents, tool arguments or raw CLI output.
 4. Set the log level back to **Info** or **Off** when finished. The plugin keeps at most two log files of up to 1 MiB each.
+
+### Copilot CLI not found
+
+Follow [Install](#install), or enter the full path to the Copilot CLI in plugin settings. On Windows, choose `copilot.exe` or the CLI’s `.js` entry. The `.cmd` and `.ps1` shims cannot be started directly.
+
+### CLI version not supported
+
+The message shows the CLI protocol and the protocol the plugin requires. Run `copilot update` if your CLI is too old. Update the plugin if the CLI uses a newer protocol.
+
+### Node.js not found or too old
+
+Install a standalone Node.js release as described in [Requirements](#requirements). The plugin supports Node.js 20.19+ on the 20.x line and Node.js 22.12 or newer. Set the full path to the Node.js executable if auto-detection picks the wrong version.
+
+### Not signed in
+
+Run `copilot` in a terminal and use `/login`. Then click **Reconnect** in the plugin.
+
+### No Copilot access
+
+Check your [Copilot settings](https://github.com/settings/copilot) for plan access or sign in with a different account. If an organization policy blocks the request, ask your administrator about the affected model or feature.
+
+### Rate limit or quota
+
+For rate limits, wait and retry or choose another model. If you've used your request or credit allowance, switch to an included model or check billing.
+
+### Model not available
+
+If your saved model becomes unavailable, the plugin switches to the default model. Use **Retry** to send the prompt again, or pick a different model.
+
+### Network or proxy errors
+
+Check that your network or proxy can reach GitHub Copilot. After restoring access, retry the failed request or reconnect if the failure occurred during setup.
+
+### Copilot stopped responding
+
+Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js host exits. Partial responses from a failed turn are marked **Incomplete**. If the CLI starts slowly, raise **Connection timeout** in settings.
+
+### Reporting a bug
+
+**Report a bug** opens the GitHub issue form and pre-fills known versions and the error kind. **Copy diagnostics** copies the same fields. Both omit note content, prompts, credentials, and local paths.
 
 ## Privacy
 

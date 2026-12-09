@@ -124,6 +124,7 @@ it("relays actual SDK-host session, permission, tool, and event messages", async
   const session = await host.call("open", {}, [{ name: "vault_read_note", description: "Read note", parameters: {} }]);
   expect(session).toBe("session-1");
   await host.call("send", session, "hello");
+  await vi.waitFor(() => expect(host.events).toHaveLength(1));
   expect(host.callbacks).toEqual([
     expect.objectContaining({ method: "permission", args: [{ kind: "write", fileName: "note.md" }] }),
     expect.objectContaining({ method: "tool", args: ["vault_read_note", { path: "note.md" }] }),

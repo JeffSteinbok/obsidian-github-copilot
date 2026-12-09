@@ -1,4 +1,5 @@
 import type { CopilotClient, PermissionRequest, PermissionRequestResult, SessionEvent, Tool } from "@microsoft/copilot-sdk";
+import type { SerializedSdkError } from "./errors";
 import type { FusionTier, RawCatalog } from "./models";
 
 type SessionOptions = Parameters<CopilotClient["createSession"]>[0];
@@ -29,9 +30,10 @@ export type Call<Methods> = {
     ? { kind: "call"; id: number; method: K; args: Args }
     : never
 }[keyof Methods];
-export type Reply = { kind: "reply"; id: number } & ({ value: unknown } | { error: string });
+export type Reply = { kind: "reply"; id: number } & ({ value: unknown } | { error: string; info?: SerializedSdkError });
 export type ToHost = Call<SdkCommands> | Reply;
 export type ToRenderer = Call<SdkCallbacks> | Reply | { kind: "ready"; nodeVersion: string } |
+  { kind: "disconnected" } |
   { kind: "event"; sessionId: string; event: SessionEvent };
 
 export function isMessage(value: unknown): value is { kind: string } {

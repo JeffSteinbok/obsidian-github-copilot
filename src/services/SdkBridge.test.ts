@@ -56,7 +56,7 @@ describe("standalone SDK host", () => {
     const handlers = callbacks();
     const bridge = new SdkBridge(process.execPath, process.env, handlers, new Logger(() => "off"));
     try {
-      await expect(bridge.call("connect", launch)).rejects.toThrow(/\(17; module-not-found\)/);
+      await expect(bridge.call("connect", launch)).rejects.toMatchObject({ info: { kind: "node-invalid", exitCode: 17, hint: "module-not-found" } });
       expect(handlers.failed).toHaveBeenCalledTimes(1);
       expect(handlers.failed.mock.calls[0][0].message).not.toContain("private fixture");
     } finally {
@@ -69,7 +69,7 @@ describe("standalone SDK host", () => {
     const bridge = new SdkBridge(process.execPath, process.env, callbacks(), new Logger(() => "off"));
     try {
       await bridge.call("connect", launch);
-      await expect(bridge.call("abort", "test-session")).rejects.toThrow(/\(17\)/);
+      await expect(bridge.call("abort", "test-session")).rejects.toMatchObject({ info: { kind: "host-exited", exitCode: 17 } });
     } finally {
       await bridge.terminate();
     }

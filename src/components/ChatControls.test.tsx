@@ -9,7 +9,7 @@ afterEach(cleanup);
 describe("chat input", () => {
   it("sends a message on Enter and retains Shift+Enter as a newline", async () => {
     const user = userEvent.setup();
-    const onSend = vi.fn();
+    const onSend = vi.fn().mockResolvedValue(true);
     render(<ChatInput busy={false} placeholder="Message" onSend={onSend} onStop={vi.fn()} />);
     const input = screen.getByRole("textbox", { name: "Message Copilot" });
 
@@ -22,7 +22,7 @@ describe("chat input", () => {
 
   it("disables sending when disconnected and offers stop while busy", async () => {
     const user = userEvent.setup();
-    const onSend = vi.fn();
+    const onSend = vi.fn().mockResolvedValue(true);
     const onStop = vi.fn();
     const { rerender } = render(<ChatInput busy={false} disabled placeholder="Offline" onSend={onSend} onStop={onStop} />);
     expect(screen.getByRole("textbox")).toBeDisabled();

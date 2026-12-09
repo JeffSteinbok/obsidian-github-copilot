@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import type { CopilotError } from "../services/errors";
 import type { ModelOption } from "../services/models";
 
 export type ConnectionState = "idle" | "starting" | "ready" | "error";
@@ -9,6 +10,7 @@ export interface ToolCall {
   args?: unknown;
   status: "running" | "done" | "failed";
   result?: string;
+  error?: CopilotError;
 }
 
 export interface ChatMessage {
@@ -18,6 +20,8 @@ export interface ChatMessage {
   reasoning?: string;
   toolCalls: ToolCall[];
   streaming?: boolean;
+  incomplete?: true;
+  error?: CopilotError;
   /** Transient progress text shown while the turn runs. */
   status?: string;
   /** Fusion/model attribution reported by the runtime, when present. */
@@ -35,13 +39,16 @@ export interface PermissionPrompt {
 
 export interface ChatState {
   connection: ConnectionState;
-  connectionError?: string;
+  connectionError?: CopilotError;
+  stalled?: CopilotError;
+  nodeVersion?: string;
   cliVersion?: string;
   login?: string;
   models: ModelOption[];
   model: string;
   messages: ChatMessage[];
   busy: boolean;
+  retryMessageId?: string;
   permission?: PermissionPrompt;
 }
 
@@ -71,8 +78,8 @@ export const chatActions = {
 
   /** The assistant message currently being streamed, creating one if needed. */
   currentAssistant(store: ChatStore): ChatMessage {
-    const last = store.getState().messages.at(-1);
-    if (last && last.role === "assistant" && last.streaming) return last;
+    const current = store.getState().messages.find((message) => message.role === "assistant" && message.streaming);
+    if (current) return current;
     return chatActions.addMessage(store, { role: "assistant", content: "", streaming: true });
   },
 
@@ -101,25 +108,25 @@ export const chatActions = {
     chatActions.updateMessage(store, msg.id, (m) => ({ toolCalls: [...m.toolCalls, { ...call, status: "running" }] }));
   },
 
-  completeTool(store: ChatStore, id: string, ok: boolean, result?: string): void {
+  completeTool(store: ChatStore, id: string, ok: boolean, result?: string, error?: CopilotError): void {
     store.setState((s) => ({
       messages: s.messages.map((m) =>
         m.toolCalls.some((t) => t.id === id)
-          ? { ...m, toolCalls: m.toolCalls.map((t) => (t.id === id ? { ...t, status: ok ? "done" : "failed", result } : t)) }
+          ? { ...m, toolCalls: m.toolCalls.map((t) => (t.id === id ? { ...t, status: ok ? "done" : "failed", result, error } : t)) }
           : m,
       ),
     }));
   },
 
   /** Close the streaming turn without claiming that unfinished tool calls succeeded. */
-  endTurn(store: ChatStore): void {
+  endTurn(store: ChatStore, error?: CopilotError): void {
     store.setState((s) => ({
       busy: false,
       permission: undefined,
       messages: s.messages
         .map((m) =>
           m.streaming || m.toolCalls.some((t) => t.status === "running")
-            ? { ...m, streaming: false, toolCalls: m.toolCalls.map((t) => (t.status === "running" ? { ...t, status: "failed" as const } : t)) }
+            ? { ...m, streaming: false, status: undefined, incomplete: m.incomplete ?? (error && m.streaming ? true as const : undefined), toolCalls: m.toolCalls.map((t) => (t.status === "running" ? { ...t, status: "failed" as const } : t)) }
             : m,
         )
         .filter((m) => !(m.role === "assistant" && !m.content && !m.reasoning && m.toolCalls.length === 0)),
