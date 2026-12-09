@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "./ChatInput";
 import { ModelPicker } from "./ModelPicker";
@@ -52,6 +52,24 @@ describe("model picker", () => {
     await user.click(screen.getByRole("option", { name: /example model/i }));
     expect(onChange).toHaveBeenCalledWith("example");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("portals and dismisses the picker in its owning document", () => {
+    const iframe = document.body.appendChild(document.createElement("iframe"));
+    try {
+      const doc = iframe.contentDocument!;
+      const { getByRole } = render(<ModelPicker options={options} value="" onChange={vi.fn()} />, {
+        container: doc.body.appendChild(doc.createElement("div")),
+      });
+      fireEvent.click(getByRole("button"));
+      expect(doc.querySelector('[role="listbox"]')).toBeInTheDocument();
+      expect(screen.queryByRole("listbox")).toBeNull();
+      fireEvent.mouseDown(doc.body);
+      expect(doc.querySelector('[role="listbox"]')).toBeNull();
+    } finally {
+      cleanup();
+      iframe.remove();
+    }
   });
 
   it("closes on Escape without selecting", async () => {

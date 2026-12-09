@@ -156,9 +156,9 @@ export class SdkBridge {
   private receive(message: ToRenderer): void {
     if (this.closed) return;
     if (message.kind === "event") {
-      this.callbacks.event(message.sessionId, message.event);
+      this.dispatchEvent(() => this.callbacks.event(message.sessionId, message.event));
     } else if (message.kind === "disconnected") {
-      this.callbacks.disconnected?.();
+      this.dispatchEvent(() => this.callbacks.disconnected?.());
     } else if (message.kind === "reply") {
       const callback = this.pending.get(message.id);
       this.pending.delete(message.id);
@@ -168,6 +168,14 @@ export class SdkBridge {
       void this.answer(message);
     } else {
       throw new Error("Unexpected SDK host message");
+    }
+  }
+
+  private dispatchEvent(handle: () => void): void {
+    try {
+      handle();
+    } catch (error) {
+      this.logger.log("warn", "event.handler-failed", { code: errorCode(error) });
     }
   }
 

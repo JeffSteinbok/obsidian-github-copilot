@@ -19,9 +19,9 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 - **Copilot Fusion** — pick Fusion Standard, High or Max (plus Auto and every model your plan allows) from the model picker.
 - **Agent chat** — Copilot can read, search, create and edit Markdown notes. Changes require approval by default.
 - **Vault-native tools** — search by title, heading, tag, alias or content; read, list, create, edit and append through Obsidian's vault API. Vault tools don't access hidden, linked or configuration files.
-- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts for creating notes, appending text, and replacing one exact passage. Full-note replacements always require approval. Passage edits and appends include a copy of the previous content in the tool result, which may be truncated for long notes.
+- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts for creating notes, appending text, and replacing one exact passage. Full-note replacements always require approval. Passage edits return the first 60,000 characters of the previous note in the tool result and indicate any truncation. Appends return only the updated path.
 - **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.
-- **Your Copilot setup** — optionally loads your `~/.copilot` MCP servers, skills and agents. Executable path overrides are stored on the current device.
+- **Your Copilot setup** — optionally discovers MCP servers from `~/.copilot`. Executable path overrides are stored on the current device. After upgrading, other devices auto-detect the CLI and Node.js until you set an override on each device.
 
 ## Requirements
 

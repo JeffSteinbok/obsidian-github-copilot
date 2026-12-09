@@ -69,7 +69,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Use my Copilot configuration",
-            desc: "Load your MCP servers, skills and custom agents from ~/.copilot, as the CLI does. Applies to new chats.",
+            desc: "Discover your MCP servers from ~/.copilot. Applies to new chats.",
             render: (setting) => {
               setting.addToggle((toggle) => toggle.setValue(plugin.settings.loadUserConfig).onChange(async (value) => {
                 await plugin.updateSettings({ loadUserConfig: value });
