@@ -5,7 +5,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionRequest, PermissionRequestResult, SessionEvent } from "@microsoft/copilot-sdk";
 import { readJsonLines, writeJsonLine } from "./jsonLines";
-import { errorCode, startupIssue, type Logger } from "./logger";
+import { errorCode, type Logger } from "./logger";
+import { failure, SdkFailure, startupIssue } from "./errors";
 import { isMessage, type Reply, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
 
 declare const GCV_SDK_HOST: string;
@@ -15,6 +16,8 @@ interface Callbacks {
   tool(name: string, args: unknown): Promise<unknown>;
   event(sessionId: string, event: SessionEvent): void;
   failed(error: Error): void;
+  turnEnded?(message: Extract<ToRenderer, { kind: "turn-end" }>): void;
+  disconnected?(): void;
 }
 
 export class SdkBridge {
@@ -24,7 +27,14 @@ export class SdkBridge {
   private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   private nextId = 0;
   private closed = false;
+  nodeVersion?: string;
   private started = false;
+  private connectedToCli = false;
+  private startupStderr = "";
+
+  get startupHint(): string | undefined { return startupIssue(this.startupStderr); }
+
+  get canStop(): boolean { return this.started && !this.closed; }
   private termination?: Promise<void>;
 
   constructor(nodePath: string, env: NodeJS.ProcessEnv, private readonly callbacks: Callbacks, private readonly logger: Logger) {
@@ -49,24 +59,23 @@ export class SdkBridge {
       throw error;
     }
 
-    let stderr = "";
     this.host.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-      if (!this.started) stderr = (stderr + chunk).slice(-2048);
+      if (!this.connectedToCli) this.startupStderr = (this.startupStderr + chunk).slice(-2048);
     }).on("error", (error) => logger.log("debug", "host.stderr-unavailable", { code: errorCode(error) }));
     this.exited = new Promise((resolve) => this.host.once("close", (code, signal) => {
       cleanup();
-      logger.log(this.closed ? "debug" : "error", "host.exit", {
-        ready: this.started, code: code ?? undefined, signal: signal ?? undefined, hint: startupIssue(stderr),
-      });
-      const hint = startupIssue(stderr);
-      this.fail(new Error(`Copilot's Node.js host exited (${signal ?? code ?? "unknown"}${hint ? `; ${hint}` : ""}). Check the Node.js path and diagnostic log.`));
+      logger.log("debug", "host.exit", { ready: this.started, code: code ?? undefined, signal: signal ?? undefined });
+      this.fail(failure(this.started ? "host-exited" : "node-invalid", {
+        exitCode: code ?? undefined, signal: signal ?? undefined, hint: this.startupHint,
+      }));
       resolve();
     }));
     const transportFailure = (boundary: string, error: Error) => {
       if (this.closed) return;
       const code = errorCode(error);
-      logger.log("error", "host.transport-failed", { boundary, code, ready: this.started });
-      this.fail(new Error(`Copilot's Node.js host failed on ${boundary}${code ? ` (${code})` : ""}. See the diagnostic log.`));
+      logger.log("debug", "host.transport-failed", { boundary, code, ready: this.started });
+      this.fail(failure(this.started ? "host-exited" : code === "ENOENT" ? "node-not-found" : "node-invalid",
+        { phase: boundary === "spawn" ? "spawn" : undefined }));
     };
     this.host.on("error", (error) => transportFailure("spawn", error));
     this.host.stdin.on("error", (error) => transportFailure("stdin", error));
@@ -77,7 +86,8 @@ export class SdkBridge {
         const message = value as ToRenderer;
         if (message.kind === "ready" && !this.started && /^\d+\.\d+\.\d+$/.test(message.nodeVersion)) {
           this.started = true;
-          stderr = "";
+          this.nodeVersion = message.nodeVersion;
+          this.startupStderr = "";
           cleanup();
           logger.log("debug", "host.ready", { nodeVersion: message.nodeVersion });
           resolve();
@@ -98,10 +108,15 @@ export class SdkBridge {
     await this.ready;
     if (this.closed) throw new Error("Copilot's Node.js process is closed.");
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve: (value) => resolve(value as SdkCommands[K][1]), reject });
+    const value = await new Promise<SdkCommands[K][1]>((resolve, reject) => {
+      this.pending.set(id, { resolve: (result) => resolve(result as SdkCommands[K][1]), reject });
       this.send({ kind: "call", id, method, args } as ToHost);
     });
+    if (method === "connect") {
+      this.connectedToCli = true;
+      this.startupStderr = "";
+    }
+    return value;
   }
 
   terminate(): Promise<void> {
@@ -134,8 +149,8 @@ export class SdkBridge {
 
   private send(message: ToHost): void {
     writeJsonLine(this.host.stdin, message, (error) => {
-      this.logger.log("error", "host.write-failed", { code: errorCode(error) });
-      this.fail(error);
+      this.logger.log("debug", "host.write-failed", { code: errorCode(error) });
+      this.fail(failure("host-exited"));
     });
   }
 
@@ -143,10 +158,14 @@ export class SdkBridge {
     if (this.closed) return;
     if (message.kind === "event") {
       this.callbacks.event(message.sessionId, message.event);
+    } else if (message.kind === "turn-end") {
+      this.callbacks.turnEnded?.(message);
+    } else if (message.kind === "disconnected") {
+      this.callbacks.disconnected?.();
     } else if (message.kind === "reply") {
       const callback = this.pending.get(message.id);
       this.pending.delete(message.id);
-      if ("error" in message) callback?.reject(new Error(message.error));
+      if ("error" in message) callback?.reject(new SdkFailure(message.error, message.info ?? {}));
       else callback?.resolve(message.value);
     } else if (message.kind === "call") {
       void this.answer(message);

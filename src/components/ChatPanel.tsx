@@ -2,6 +2,7 @@ import { setTooltip } from "obsidian";
 import { useEffect, useRef, useState } from "react";
 import { ChatInput } from "./ChatInput";
 import { COPILOT_ICON } from "../icons";
+import { ErrorCallout } from "./ErrorCallout";
 import { Icon } from "./Icon";
 import { MessageBubble } from "./MessageBubble";
 import { ModelPicker } from "./ModelPicker";
@@ -19,6 +20,7 @@ export function ChatPanel() {
   const { app, service, updateSettings, openSettings } = usePlugin();
   const connection = useChat((s) => s.connection);
   const connectionError = useChat((s) => s.connectionError);
+  const stalled = useChat((s) => s.stalled);
   const messages = useChat((s) => s.messages);
   const busy = useChat((s) => s.busy);
   const permission = useChat((s) => s.permission);
@@ -27,6 +29,11 @@ export function ChatPanel() {
   const login = useChat((s) => s.login);
 
   const [includeNote, setIncludeNote] = useState(true);
+  const modelTrigger = useRef<HTMLButtonElement>(null);
+  const switchModel = () => {
+    modelTrigger.current?.focus();
+    modelTrigger.current?.click();
+  };
   const noteChip = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (noteChip.current) {
@@ -64,12 +71,12 @@ export function ChatPanel() {
   };
 
   const changeModel = (value: string) => {
-    void service.setModel(value);
-    void updateSettings({ model: value });
+    void updateSettings({ model: value }).then(() => service.setModel(value));
   };
 
   const empty = messages.length === 0;
   const connected = connection === "ready";
+  const canSend = connected || connectionError?.kind === "cli-exited";
 
   return (
     <div className="gcv-panel">
@@ -94,12 +101,8 @@ export function ChatPanel() {
           <Icon name="loader" className="gcv-spin" /> Starting Copilot…
         </div>
       )}
-      {connection === "error" && (
-        <div className="gcv-banner gcv-banner--error">
-          <Icon name="alert-triangle" />
-          <span className="gcv-banner__text">{connectionError}</span>
-          <button onClick={() => void service.reconnect()}>Retry</button>
-        </div>
+      {connection === "error" && connectionError && (
+        <ErrorCallout error={connectionError} className="gcv-banner gcv-banner--error" />
       )}
 
       <div className="gcv-messages" ref={scroller} onScroll={onScroll}>
@@ -114,7 +117,7 @@ export function ChatPanel() {
             </p>
             <div className="gcv-suggestions">
               {SUGGESTIONS.map((s) => (
-                <button key={s.text} className="gcv-suggestion" disabled={!connected} onClick={() => setDraft({ text: s.text, nonce: Date.now() })}>
+                <button key={s.text} className="gcv-suggestion" disabled={!canSend} onClick={() => setDraft({ text: s.text, nonce: Date.now() })}>
                   <Icon name={s.icon} />
                   <span>{s.text.trim()}</span>
                 </button>
@@ -122,21 +125,22 @@ export function ChatPanel() {
             </div>
           </div>
         ) : (
-          messages.map((m) => <MessageBubble key={m.id} message={m} />)
+          messages.map((m) => <MessageBubble key={m.id} message={m} switchModel={switchModel} />)
         )}
+        {stalled && <ErrorCallout error={stalled} notice className="gcv-msg gcv-msg--notice" />}
         {permission && <PermissionPrompt prompt={permission} onDecide={(d) => service.resolvePermission(permission.id, d)} />}
       </div>
 
       <ChatInput
         busy={busy}
-        disabled={!connected}
+        disabled={!canSend}
         draft={draft}
-        placeholder={connected ? "Ask Copilot anything about your vault…" : "Copilot is not connected yet"}
+        placeholder={canSend ? "Ask Copilot anything about your vault…" : "Copilot is not connected yet"}
         onSend={send}
         onStop={() => void service.stop()}
         footer={
           <>
-            <ModelPicker options={models} value={model} disabled={!connected} onChange={changeModel} />
+            <ModelPicker triggerRef={modelTrigger} options={models} value={model} disabled={!connected} onChange={changeModel} />
             <button
               ref={noteChip}
               className={`gcv-chip gcv-chip--toggle ${includeNote ? "is-on" : ""}`}

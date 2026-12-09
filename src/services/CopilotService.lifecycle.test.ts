@@ -2,6 +2,9 @@ import { App, TFile } from "obsidian";
 import { createChatStore } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { CopilotService } from "./CopilotService";
+import { resolveCliPath, resolveNodePath } from "./cliPath";
+import { failure } from "./errors";
+import type { ToRenderer } from "./sdkProtocol";
 import { Logger } from "./logger";
 
 const bridge = vi.hoisted(() => ({
@@ -10,6 +13,8 @@ const bridge = vi.hoisted(() => ({
   callbacks: undefined as undefined | {
     event(sessionId: string, event: unknown): void;
     failed(error: Error): void;
+    disconnected(): void;
+    turnEnded(message: Extract<ToRenderer, { kind: "turn-end" }>): void;
     permission(request: unknown): Promise<unknown>;
     tool(name: string, args: unknown): Promise<unknown>;
   },
@@ -19,6 +24,8 @@ vi.mock("./SdkBridge", () => ({
   SdkBridge: class {
     call = bridge.call;
     terminate = bridge.terminate;
+    canStop = true;
+    nodeVersion = "24.1.0";
     constructor(_node: string, _env: unknown, callbacks: typeof bridge.callbacks) {
       bridge.callbacks = callbacks;
     }
@@ -26,8 +33,8 @@ vi.mock("./SdkBridge", () => ({
 }));
 
 vi.mock("./cliPath", () => ({
-  resolveCliPath: vi.fn(() => "/usr/bin/copilot"),
-  resolveNodePath: vi.fn(() => "/usr/bin/node"),
+  resolveCliPath: vi.fn(() => ({ path: "/usr/bin/copilot" })),
+  resolveNodePath: vi.fn(() => ({ path: "/usr/bin/node" })),
   buildChildEnvironment: vi.fn(() => ({})),
 }));
 
@@ -35,8 +42,11 @@ const make = () => {
   const app = new App();
   const store = createChatStore();
   const settings = { ...DEFAULT_SETTINGS, customInstructions: "Use concise notes." };
-  const service = new CopilotService(app, store, () => settings, new Logger(() => "off"));
-  return { app, store, settings, service };
+  const saveModel = vi.fn(async () => { settings.model = ""; });
+  const logger = new Logger(() => "off");
+  const log = vi.spyOn(logger, "log");
+  const service = new CopilotService(app, store, () => settings, logger, saveModel);
+  return { app, store, settings, service, log, saveModel };
 };
 
 beforeEach(() => {
@@ -61,7 +71,7 @@ it("connects once, opens a session lazily, and reuses it across turns", async ()
     workingDirectory: "/vault",
     systemMessage: expect.objectContaining({ content: expect.stringContaining("Use concise notes.") }),
   }), expect.any(Array));
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", expect.stringContaining("Notes/Today.md"));
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", expect.stringContaining("Notes/Today.md"), expect.any(Number));
   bridge.callbacks!.event("session-1", { type: "assistant.message", data: { messageId: "a", content: "Summary" } });
   bridge.callbacks!.event("session-1", { type: "session.idle" });
   expect(store.getState().messages).toEqual([
@@ -86,7 +96,7 @@ it("reopens a stale session and falls back to fresh context if resume fails", as
   await service.send("Second");
   expect(bridge.call).toHaveBeenCalledWith("close", "session-1");
   expect(bridge.call).toHaveBeenCalledWith("open", expect.any(Object), expect.any(Array), "session-1");
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-2", "Second");
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-2", "Second", expect.any(Number));
   expect(store.getState().messages).toContainEqual(expect.objectContaining({ role: "notice", content: expect.stringContaining("fresh context") }));
   await service.dispose();
 });
@@ -112,7 +122,7 @@ it("surfaces authentication failures and cleans up the host", async () => {
   );
   const { store, service } = make();
   await service.connect();
-  expect(store.getState()).toMatchObject({ connection: "error", connectionError: expect.stringContaining("isn't signed in") });
+  expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind: "not-signed-in" }, nodeVersion: "24.1.0" });
   expect(bridge.call).toHaveBeenCalledWith("stop");
   expect(bridge.terminate).toHaveBeenCalledOnce();
 });
@@ -121,9 +131,11 @@ it("invalidates the active turn when the host fails", async () => {
   const { store, service } = make();
   await service.connect();
   await service.send("Hello");
-  bridge.callbacks!.failed(new Error("Host disconnected"));
-  expect(store.getState()).toMatchObject({ connection: "error", connectionError: "Host disconnected", busy: false });
+  bridge.callbacks!.event("session-1", { type: "assistant.message_delta", data: { deltaContent: "Partial" } });
+  bridge.callbacks!.failed(failure("host-exited"));
+  expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind: "host-exited" }, busy: false });
   expect(bridge.terminate).toHaveBeenCalledOnce();
+  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Partial", incomplete: true }));
   await service.dispose();
 });
 
@@ -172,10 +184,153 @@ it("switches models in an open session and marks failures for a later reopen", a
   await service.setModel("example");
   settings.model = "example";
   expect(store.getState().messages).toContainEqual(expect.objectContaining({
-    role: "notice", content: expect.stringContaining("Model will switch on your next message"),
+    role: "notice", error: expect.objectContaining({ kind: "unknown" }),
   }));
   await service.send("Second");
   expect(bridge.call).toHaveBeenCalledWith("close", "session-1");
   expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({ model: "example" }), expect.any(Array), "session-1");
+  await service.dispose();
+});
+
+it("clears the stalled notice on activity and stops cleanly if the turn stalls again", async () => {
+  vi.useFakeTimers();
+  const { store, service, settings } = make();
+  settings.connectTimeoutSeconds = 45;
+  try {
+    await service.connect();
+    await service.send("Hello");
+    await vi.advanceTimersByTimeAsync(134_999);
+    expect(store.getState().stalled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.getState().stalled).toMatchObject({ kind: "stalled", actions: expect.arrayContaining(["stop", "reconnect"]) });
+    expect(store.getState().busy).toBe(true);
+    bridge.callbacks!.event("session-1", { type: "assistant.message_delta", data: { deltaContent: "Partial" } });
+    expect(store.getState().stalled).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(135_000);
+    expect(store.getState().stalled?.kind).toBe("stalled");
+    await service.stop();
+    expect(store.getState()).toMatchObject({ busy: false, stalled: undefined });
+    await vi.advanceTimersByTimeAsync(135_000);
+    expect(store.getState().stalled).toBeUndefined();
+  } finally {
+    await service.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("shows network retry progress and logs the terminal failure once, with no raw payload", async () => {
+  const { store, service, log } = make();
+  await service.connect();
+  await service.send("First");
+  const [method, sessionId, , turnId] = bridge.call.mock.lastCall!;
+  expect(method).toBe("send");
+  const callbacks = bridge.callbacks!;
+  callbacks.event(sessionId, { type: "session.info", data: { infoType: "model_retry" } });
+  expect(store.getState().messages.at(-1)?.status).toContain("Retrying");
+  callbacks.event(sessionId, { type: "assistant.message_delta", data: { deltaContent: "Partial" } });
+  callbacks.event(sessionId, { type: "model.call_failure", data: { failureKind: "transport" } });
+  callbacks.event(sessionId, { type: "session.error", data: { errorType: "query", errorCode: "foreign_credential", message: "Sensitive /note.md" } });
+  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId, error: "Sensitive /note.md" });
+  callbacks.event(sessionId, { type: "assistant.message", data: { content: "Late answer" } });
+  expect(store.getState().messages.at(-2)).toMatchObject({ content: "Partial", incomplete: true, streaming: false });
+  expect(store.getState().messages.at(-1)?.error?.kind).toBe("network");
+  const failures = log.mock.calls.filter(([, event]) => event === "error.turn");
+  expect(failures).toEqual([["info", "error.turn", expect.objectContaining({ kind: "network", errorCode: "unrecognized" })]]);
+  expect(JSON.stringify(failures)).not.toMatch(/Sensitive|credential|note\.md/);
+  await service.dispose();
+});
+
+it("keeps a failure from an older send from completing a new turn", async () => {
+  const { store, service } = make();
+  await service.connect();
+  await service.send("First");
+  const [, sessionId, , turnId] = bridge.call.mock.lastCall!;
+  const callbacks = bridge.callbacks!;
+  callbacks.event(sessionId, { type: "session.idle", data: {} });
+  await service.send("Next");
+  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId, error: "Late reply", info: { kind: "unknown" } });
+  expect(store.getState()).toMatchObject({ connection: "ready", busy: true });
+  const current = bridge.call.mock.lastCall![3];
+  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId: current, error: "Session disconnected while waiting for a response", info: { connection: "closed" } });
+  callbacks.disconnected();
+  expect(store.getState()).toMatchObject({ connection: "error", busy: false, connectionError: { kind: "cli-exited" } });
+  expect(store.getState().messages.filter(({ role }) => role === "error")).toHaveLength(1);
+  await service.dispose();
+});
+
+it("reports a slow connection and reconnects after its abandoned host is cleaned up", async () => {
+  const { store, service, settings } = make();
+  settings.connectTimeoutSeconds = 10;
+  vi.useFakeTimers();
+  try {
+    bridge.call.mockImplementationOnce(() => new Promise(() => {}));
+    const connecting = service.connect();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await connecting;
+    expect(store.getState().connectionError).toMatchObject({ kind: "timeout", message: expect.stringContaining("10s") });
+    expect(bridge.terminate).toHaveBeenCalledOnce();
+    await service.reconnect();
+    expect(store.getState().connection).toBe("ready");
+  } finally {
+    await service.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("only reconnects once if an auto-reconnect cannot start the CLI", async () => {
+  const { store, service } = make();
+  await service.connect();
+  bridge.callbacks!.disconnected();
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "connect") throw new Error("Not authenticated");
+  });
+  await Promise.all([service.send("First"), service.send("Second")]);
+  expect(bridge.call.mock.calls.filter(([method]) => method === "connect")).toHaveLength(2);
+  expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind: "not-signed-in" }, busy: false });
+  expect(bridge.call).not.toHaveBeenCalledWith("open", expect.anything());
+  await service.dispose();
+});
+
+it("retries a mid-session model failure in a fresh session with the default model", async () => {
+  const { store, service, settings, saveModel } = make();
+  await service.connect();
+  await service.send("First");
+  bridge.callbacks!.event("session-1", { type: "session.idle", data: {} });
+  settings.model = "gpt-does-not-exist";
+  await service.setModel(settings.model);
+  await service.send("Second");
+  bridge.callbacks!.event("session-1", { type: "session.error", data: {
+    errorType: "query", message: 'Execution failed: Model "gpt-does-not-exist" is not available.',
+  } });
+  expect(saveModel).toHaveBeenCalledOnce();
+  expect(store.getState().model).toBe("");
+  bridge.call.mockClear();
+  await service.retry();
+  expect(bridge.call).toHaveBeenCalledWith("close", "session-1");
+  expect(bridge.call.mock.calls.filter(([method]) => method === "open")).toEqual([
+    ["open", expect.not.objectContaining({ model: expect.anything() }), expect.any(Array)],
+  ]);
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Second", expect.any(Number));
+  await service.dispose();
+});
+
+
+it.each([
+  ["cli", "missing", "cli-not-found", "cliPath"],
+  ["cli", "relative", "cli-not-found", "cliPath"],
+  ["cli", "not-file", "cli-not-executable", "cliPath"],
+  ["cli", "not-executable", "cli-not-executable", "cliPath"],
+  ["cli", "shim", "cli-unsupported-shim", "cliPath"],
+  ["node", "missing", "node-not-found", "node"],
+  ["node", "not-executable", "node-invalid", "node"],
+] as const)("explains a %s path with %s before starting the host", async (runtime, problem, kind, docs) => {
+  vi.mocked(runtime === "cli" ? resolveCliPath : resolveNodePath).mockReturnValueOnce({ problem });
+  const { service, store } = make();
+  await service.connect();
+  expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind, docs } });
+  expect(bridge.call).not.toHaveBeenCalled();
+  await service.reconnect();
+  expect(store.getState().connection).toBe("ready");
+  expect(bridge.call.mock.calls.filter(([method]) => method === "connect")).toHaveLength(1);
   await service.dispose();
 });

@@ -1,16 +1,18 @@
 import { App, type Setting, type SettingDefinitionRender, type SettingGroup } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
+import { classifyError, failure } from "../services/errors";
 import { createChatStore } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { CopilotVaultSettingTab } from "./SettingsTab";
 
 vi.mock("../services/cliPath", () => ({
-  resolveCliPath: () => "/cli/copilot",
-  resolveNodePath: () => "/node/bin/node",
+  resolveCliPath: () => ({ path: "/cli/copilot" }),
+  resolveNodePath: (value: string) => value === "relative" ? { problem: "relative" } : { path: "/node/bin/node" },
 }));
 
 function setup() {
   const plugin = {
+    manifest: { version: "0.1.1" },
     settings: { ...DEFAULT_SETTINGS, model: "saved-model" },
     store: createChatStore({ connection: "ready", cliVersion: "1.2.3", login: "test-user" }),
     updateSettings: vi.fn().mockResolvedValue(undefined),
@@ -37,6 +39,8 @@ function setup() {
   const setting = {
     settingEl: { addClass: vi.fn() },
     setDesc: vi.fn(),
+    descEl: { createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }) },
+    controlEl: { empty: vi.fn(), createSpan: vi.fn(() => document.createElement("span")), createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }) },
     addText: addControl,
     addButton: addControl,
     addSlider: addControl,
@@ -61,12 +65,12 @@ it("indexes settings and reconnects using the current executable paths", async (
   render("Connection status");
   expect(setting.setDesc).toHaveBeenCalledWith("Connected · Copilot CLI 1.2.3 · signed in as test-user");
   const changeNodePath = render("Node.js path");
-  expect(setting.setDesc).toHaveBeenCalledWith("Executable: /node/bin/node");
+  expect(setting.setDesc).toHaveBeenCalledWith("Leave empty to auto-detect. Executable: /node/bin/node");
   await changeNodePath?.(" /new/node ");
   expect(plugin.updateSettings).toHaveBeenCalledWith({ nodePath: "/new/node" });
 
   const changeCliPath = render("Copilot CLI path");
-  expect(setting.setDesc).toHaveBeenCalledWith("Leave empty to auto-detect. Detected: /cli/copilot");
+  expect(setting.setDesc).toHaveBeenCalledWith("Leave empty to auto-detect. Executable: /cli/copilot");
   await changeCliPath?.(" /new/copilot ");
   expect(plugin.updateSettings).toHaveBeenCalledWith({ cliPath: "/new/copilot" });
   await control.onClick.mock.lastCall?.[0]();
@@ -100,4 +104,25 @@ it("persists settings and refreshes the session when needed", async () => {
   expect(plugin.updateSettings).not.toHaveBeenCalled();
   await changeLogLevel?.("debug");
   expect(plugin.updateSettings).toHaveBeenCalledWith({ logLevel: "debug" });
+});
+
+it("shows the same connection recovery links in Settings and updates path advice live", async () => {
+  const { plugin, tab, setting, render } = setup();
+  const error = classifyError(failure("cli-exited"), "connection");
+  render("Connection status");
+  plugin.store.setState({ connection: "error", connectionError: error, nodeVersion: "24.1.0" });
+  expect(setting.setDesc).toHaveBeenCalledWith(expect.stringContaining(error.message));
+  expect(setting.setDesc).toHaveBeenCalledWith(expect.stringContaining("Node.js 24.1.0"));
+  expect(setting.controlEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({ text: "Report a bug",
+    href: expect.stringContaining("error-kind=cli-exited") }));
+  await render("Node.js path")?.("relative");
+  expect(setting.setDesc).toHaveBeenCalledWith(expect.stringContaining("Enter the full path"));
+  expect(setting.descEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({ href: expect.stringContaining("#nodejs-not-found-or-too-old") }));
+  render("Having trouble?");
+  expect(setting.controlEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({ text: "Open docs",
+    href: expect.stringContaining("#troubleshooting") }));
+  tab.hide();
+  setting.setDesc.mockClear();
+  plugin.store.setState({ connection: "ready", connectionError: undefined });
+  expect(setting.setDesc).not.toHaveBeenCalled();
 });

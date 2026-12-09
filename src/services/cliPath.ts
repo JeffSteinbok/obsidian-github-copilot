@@ -31,46 +31,72 @@ export function commonBinDirs(home = os.homedir(), platform = process.platform):
   ];
 }
 
-function isExecutable(file: string): boolean {
+export type PathResolution = { path: string } |
+  { problem: "missing" | "relative" | "not-file" | "not-executable" | "shim"; path?: string };
+
+function inspect(file: string, cli: boolean): PathResolution {
+  if (!path.isAbsolute(file)) return { problem: "relative", path: file };
+  const windows = process.platform === "win32";
+  const js = cli && /\.js$/i.test(file);
+  let stat: fs.Stats;
   try {
-    const stat = fs.statSync(file);
-    if (!stat.isFile()) return false;
-    if (process.platform === "win32") return true;
-    fs.accessSync(file, fs.constants.X_OK);
-    return true;
+    stat = fs.statSync(file);
+  } catch (error) {
+    return { problem: error instanceof Error && "code" in error && error.code === "EACCES" ? "not-executable" : "missing", path: file };
+  }
+  if (!stat.isFile()) return { problem: "not-file", path: file };
+  if (windows && cli && /\.(cmd|ps1)$/i.test(file)) return { problem: "shim", path: file };
+  if (js) return { path: file };
+  try {
+    if (windows && !/\.exe$/i.test(file)) return { problem: "not-executable", path: file };
+    if (!windows) fs.accessSync(file, fs.constants.X_OK);
+    return { path: file };
   } catch {
-    return false;
+    return { problem: "not-executable", path: file };
   }
 }
 
-/**
- * Find the Copilot CLI. Apps launched from the Dock/Finder get a minimal PATH,
- * so well-known install locations are probed in addition to PATH.
- */
-export function resolveCliPath(configured: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const explicit = configured.trim();
-  if (explicit) {
-    const expanded = explicit.startsWith("~") ? path.join(os.homedir(), explicit.slice(1)) : explicit;
-    return path.isAbsolute(expanded) && (process.platform !== "win32" || /\.exe$/i.test(expanded)) &&
-      isExecutable(expanded) ? expanded : undefined;
-  }
-  const name = process.platform === "win32" ? "copilot.exe" : "copilot";
-  return [...pathEntries(env), ...commonBinDirs()].map((dir) => path.join(dir, name)).find(isExecutable);
+function expand(file: string): string {
+  return /^~[\\/]/.test(file) ? path.join(os.homedir(), file.slice(2)) : file;
 }
 
-export function resolveNodePath(configured: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const explicit = configured.trim();
-  if (explicit) {
-    const expanded = explicit.startsWith("~/") ? path.join(os.homedir(), explicit.slice(2)) : explicit;
-    return path.isAbsolute(expanded) && (process.platform !== "win32" || /\.exe$/i.test(expanded)) &&
-      isExecutable(expanded) ? expanded : undefined;
+function findExecutable(directories: string[], name: string, cli: boolean): PathResolution {
+  let problem: PathResolution = { problem: "missing" };
+  for (const dir of new Set(directories)) {
+    if (!path.isAbsolute(dir)) continue;
+    const result = inspect(path.join(dir, name), cli);
+    if (!("problem" in result)) return result;
+    if (result.problem !== "missing") problem = result;
   }
+  return problem;
+}
+
+export function resolveCliPath(configured: string, env: NodeJS.ProcessEnv = process.env): PathResolution {
+  const explicit = configured.trim();
+  if (explicit) return inspect(expand(explicit), true);
+  const dirs = [...pathEntries(env), ...commonBinDirs()];
+  const windows = process.platform === "win32";
+  const result = findExecutable(dirs, windows ? "copilot.exe" : "copilot", true);
+  if (windows && "problem" in result && result.problem === "missing") {
+    for (const dir of dirs) {
+      for (const name of ["copilot.cmd", "copilot.ps1"]) {
+        const file = path.join(dir, name);
+        const candidate = inspect(file, true);
+        if ("problem" in candidate && candidate.problem === "shim") return candidate;
+      }
+    }
+  }
+  return result;
+}
+
+export function resolveNodePath(configured: string, env: NodeJS.ProcessEnv = process.env): PathResolution {
+  const explicit = configured.trim();
+  if (explicit) return inspect(expand(explicit), false);
   const windows = process.platform === "win32";
   const standardDirs = windows
     ? [env.ProgramFiles, env["ProgramFiles(x86)"]].flatMap((dir) => dir ? [path.join(dir, "nodejs")] : [])
     : [];
-  const dirs = [...pathEntries(env), ...commonBinDirs(), ...standardDirs];
-  return dirs.filter((dir) => path.isAbsolute(dir)).map((dir) => path.join(dir, windows ? "node.exe" : "node")).find(isExecutable);
+  return findExecutable([...pathEntries(env), ...commonBinDirs(), ...standardDirs], windows ? "node.exe" : "node", false);
 }
 
 /**
@@ -78,11 +104,11 @@ export function resolveNodePath(configured: string, env: NodeJS.ProcessEnv = pro
  * launched through `npx`, `uvx`, `node`, etc. resolve the same way they do in a terminal.
  * Only affects the spawned process; nothing on disk is changed.
  */
-export function buildChildEnvironment(env: NodeJS.ProcessEnv, cliPath: string): NodeJS.ProcessEnv {
+export function buildChildEnvironment(env: NodeJS.ProcessEnv, cliPath: string, nodePath: string): NodeJS.ProcessEnv {
   const result = { ...env };
   for (const key of Object.keys(result)) {
     if (key === "PATH" || (process.platform === "win32" && key.toLowerCase() === "path")) delete result[key];
   }
-  const directories = new Set([...pathEntries(env), path.dirname(cliPath), ...commonBinDirs()]);
+  const directories = new Set([path.dirname(nodePath), ...pathEntries(env), path.dirname(cliPath), ...commonBinDirs()]);
   return { ...result, PATH: [...directories].join(path.delimiter) };
 }

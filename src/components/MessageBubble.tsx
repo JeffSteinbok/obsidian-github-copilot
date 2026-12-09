@@ -1,18 +1,21 @@
 import { Notice } from "obsidian";
 import type { ChatMessage } from "../store/chatStore";
+import { ErrorCallout } from "./ErrorCallout";
 import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ToolCallBlock } from "./ToolCallBlock";
 import { usePlugin } from "./context";
 
-export function MessageBubble({ message }: { message: ChatMessage }) {
+export function MessageBubble({ message, switchModel }: { message: ChatMessage; switchModel?: () => void }) {
   const { app } = usePlugin();
 
   if (message.role === "user") {
     return <div className="gcv-msg gcv-msg--user">{message.content}</div>;
   }
   if (message.role === "error" || message.role === "notice") {
+    if (message.error) return <ErrorCallout error={message.error} message={message.content} switchModel={switchModel}
+      className={`gcv-msg gcv-msg--${message.role}`} notice={message.role === "notice"} />;
     return (
       <div className={`gcv-msg gcv-msg--${message.role}`}>
         <Icon name={message.role === "error" ? "alert-triangle" : "info"} />
@@ -54,6 +57,7 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
         </div>
       )}
       {message.content && <Markdown content={message.content} streaming={message.streaming} />}
+      {message.incomplete && <span className="gcv-msg__model">Incomplete</span>}
       {message.streaming && <ThinkingIndicator status={message.status ?? "Working…"} />}
       {!message.streaming && message.content && (
         <div className="gcv-msg__actions">

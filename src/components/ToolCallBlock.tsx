@@ -1,4 +1,5 @@
 import type { ToolCall } from "../store/chatStore";
+import { ErrorCallout } from "./ErrorCallout";
 import { Icon } from "./Icon";
 
 const FRIENDLY: Record<string, string> = {
@@ -35,6 +36,7 @@ export function ToolCallBlock({ call }: { call: ToolCall }) {
         <span className="gcv-tool__label">{toolSummary(call)}</span>
       </summary>
       {args && <pre className="gcv-tool__pre">{args}</pre>}
+      {call.error && <ErrorCallout error={call.error} notice />}
       {call.result && <pre className="gcv-tool__pre gcv-tool__result">{call.result}</pre>}
     </details>
   );

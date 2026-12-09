@@ -1,7 +1,8 @@
-import { setTimeout, clearTimeout } from "node:timers";
-import { CopilotClient, RuntimeConnection, type CopilotSession, type PermissionRequestResult } from "@microsoft/copilot-sdk";
+import { setTimeout, clearTimeout, setInterval, clearInterval } from "node:timers";
+import type { CopilotClient, CopilotSession, PermissionRequestResult } from "@microsoft/copilot-sdk";
 import { readJsonLines, writeJsonLine } from "./jsonLines";
-import { errorCode, startupIssue } from "./logger";
+import { execFile } from "node:child_process";
+import { failure, safeVersion, serializeError, type ErrorPhase } from "./errors";
 import { isMessage, type Call, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
 
 let client: CopilotClient | undefined;
@@ -10,12 +11,45 @@ const sessions = new Map<string, CopilotSession>();
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 let nextId = 0;
 let disconnected = false;
+let cliDisconnected = false;
+let healthCheck: ReturnType<typeof setInterval> | undefined;
+let checking = false;
+
+function notifyCliDisconnected(): void {
+  if (cliDisconnected || stopping) return;
+  cliDisconnected = true;
+  clearInterval(healthCheck);
+  send({ kind: "disconnected" });
+}
+
+function monitorConnection(runtime: CopilotClient): void {
+  healthCheck = setInterval(() => {
+    if (checking || stopping) return;
+    checking = true;
+    void runtime.getStatus().catch((error: unknown) => {
+      if (serializeError(error).info.connection) notifyCliDisconnected();
+    }).finally(() => { checking = false; });
+  }, 1000);
+  healthCheck.unref();
+}
+
+function probeCliVersion(path: string): Promise<string | undefined> {
+  const js = /\.js$/i.test(path);
+  return new Promise((resolve) => {
+    execFile(js ? process.execPath : path, js ? [path, "--version"] : ["--version"],
+      { timeout: 1500, maxBuffer: 4096, windowsHide: true }, (error, stdout) => {
+        const version = /^(?:GitHub Copilot CLI\s+)?v?(\d+\.\d+\.\d+(?:[-+][a-z0-9.-]*[a-z0-9])?)(?=\.?(?:\s|$))/im.exec(stdout)?.[1];
+        resolve(error ? undefined : safeVersion(version));
+      });
+  });
+}
 
 function send(message: ToRenderer): void {
   if (!disconnected) writeJsonLine(process.stdout, message, disconnect);
 }
 
 function stop(): Promise<void> {
+  clearInterval(healthCheck);
   return stopping ??= (async () => {
     try {
       await client?.stop();
@@ -49,25 +83,36 @@ async function run(call: Call<SdkCommands>) {
       if (client) throw new Error("Copilot is already connected.");
       const [major, minor] = process.versions.node.split(".").map(Number);
       if (!(major > 22 || (major === 22 && minor >= 12) || (major === 20 && minor >= 19))) {
-        throw new Error(`Node.js ${process.versions.node} is not supported. Select Node.js 22.12 or newer in plugin settings.`);
+        throw failure("node-unsupported", { nodeVersion: process.versions.node });
       }
       const [{ cliPath, workingDirectory }] = call.args;
-      client = new CopilotClient({
-        mode: "coding-agent",
-        observability: { logLevel: "none" },
-        runtime: RuntimeConnection.forSpawnedStdio({ path: cliPath, workingDirectory, env: process.env }),
-      });
-      let phase = "CLI handshake";
+      let phase: ErrorPhase = "handshake";
+      let cliVersion: string | undefined;
       try {
+        // Check Node before initializing the SDK so old binaries can report their version.
+        const { CopilotClient, RuntimeConnection } = await import("@microsoft/copilot-sdk");
+        if (stopping) throw new Error("Copilot is stopping.");
+        client = new CopilotClient({
+          mode: "coding-agent",
+          observability: { logLevel: "none" },
+          runtime: RuntimeConnection.forSpawnedStdio({
+            ...(/\.js$/i.test(cliPath) ? { path: process.execPath, args: [cliPath] } : { path: cliPath }),
+            workingDirectory,
+            env: process.env,
+          }),
+        });
         await client.start();
-        phase = "CLI status and authentication";
+        phase = "status";
         const [status, auth] = await Promise.all([client.getStatus(), client.getAuthStatus()]);
-        phase = "model catalog";
+        cliVersion = safeVersion(status.version);
+        phase = "catalog";
         const catalog = auth.isAuthenticated ? await client.rpc.models.list({}) : { models: [] };
+        monitorConnection(client);
         return { version: status.version, authenticated: auth.isAuthenticated, login: auth.login, catalog };
       } catch (error) {
-        const detail = errorCode(error) ?? (error instanceof Error ? startupIssue(error.message) : undefined);
-        throw new Error(`Copilot ${phase} failed${detail ? ` (${detail})` : ""}. Check the CLI installation and sign-in.`);
+        const serialized = serializeError(error, phase);
+        serialized.info.cliVersion = serialized.info.protocol ? await probeCliVersion(cliPath) : cliVersion;
+        throw serialized;
       }
     }
     case "open": {
@@ -108,7 +153,19 @@ async function run(call: Call<SdkCommands>) {
       sessions.set(sessionId, session);
       return sessionId;
     }
-    case "send": await getSession(call.args[0]).send({ prompt: call.args[1] }); return;
+    case "send": {
+      const [sessionId, prompt, turnId] = call.args;
+      const session = getSession(sessionId);
+      void session.sendAndWait({ prompt }, 30 * 60_000).then(
+        () => send({ kind: "turn-end", sessionId, turnId }),
+        (error: unknown) => {
+          const { message, info } = serializeError(error, "send");
+          send({ kind: "turn-end", sessionId, turnId, error: message, info });
+          if (info.connection) notifyCliDisconnected();
+        },
+      );
+      return;
+    }
     case "abort": await getSession(call.args[0]).abort(); return;
     case "close": {
       const [id] = call.args;
@@ -138,9 +195,12 @@ readJsonLines(process.stdin, (value) => {
   }
   void run(message).then(
     (value) => send({ kind: "reply", id: message.id, value }),
-    (error: unknown) => send({
-      kind: "reply", id: message.id, error: error instanceof Error ? error.message : String(error),
-    }),
+    (error: unknown) => {
+      const phase = message.method === "open" || message.method === "send" ? message.method : undefined;
+      const { message: detail, info } = serializeError(error, phase);
+      send({ kind: "reply", id: message.id, error: detail, info });
+      if (info.connection && message.method !== "connect") notifyCliDisconnected();
+    },
   );
 }, disconnect);
 

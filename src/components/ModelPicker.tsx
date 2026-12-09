@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 
 interface Props {
   options: ModelOption[];
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   value: string;
   disabled?: boolean;
   onChange: (value: string) => void;
@@ -28,12 +29,13 @@ function groupOptions(options: ModelOption[], filter: string) {
   return groups;
 }
 
-export function ModelPicker({ options, value, disabled, onChange }: Props) {
+export function ModelPicker({ options, value, disabled, onChange, triggerRef }: Props) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const localTrigger = useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? localTrigger;
   const popover = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupOptions(options, filter), [options, filter]);
   const isFusion = value.startsWith("fusion:");
@@ -81,7 +83,7 @@ export function ModelPicker({ options, value, disabled, onChange }: Props) {
       pickerWindow.removeEventListener("resize", updatePosition);
       pickerWindow.removeEventListener("scroll", updatePosition, true);
     };
-  }, [open]);
+  }, [open, trigger]);
 
   const choose = (v: string) => {
     onChange(v);

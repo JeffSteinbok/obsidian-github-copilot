@@ -60,19 +60,10 @@ export class Logger {
   }
 }
 
-export function errorCode(error: unknown): string | undefined {
+export function errorCode(error: unknown): string | number | undefined {
   if (typeof error !== "object" || !error || !("code" in error)) return undefined;
   const code = error.code;
+  if (typeof code === "number" && Number.isSafeInteger(code)) return code;
   return typeof code === "string" && /^(EPIPE|EACCES|EPERM|ENOENT|ENOTDIR|EISDIR|ENOMEM|ECONNRESET|ERR_STREAM_DESTROYED|ERR_INVALID_ARG_TYPE)$/.test(code)
     ? code : undefined;
-}
-
-export function startupIssue(text: string): string | undefined {
-  if (/EPIPE|broken[- ]pipe/i.test(text)) return "broken-pipe";
-  if (/protocol version mismatch|protocol-mismatch/i.test(text)) return "protocol-mismatch";
-  if (/MODULE_NOT_FOUND|Cannot find module/.test(text)) return "module-not-found";
-  if (/bad option|unknown option|unrecognized option/i.test(text)) return "invalid-option";
-  if (/not supported|unsupported node/i.test(text)) return "unsupported-runtime";
-  if (/Permission denied|EACCES|EPERM/.test(text)) return "permission-denied";
-  return undefined;
 }

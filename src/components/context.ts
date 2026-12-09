@@ -7,6 +7,7 @@ import type { CopilotVaultSettings } from "../types/settings";
 
 export interface PluginContextValue {
   app: App;
+  pluginVersion: string;
   /** Owner for MarkdownRenderer child components. */
   component: Component;
   service: CopilotService;

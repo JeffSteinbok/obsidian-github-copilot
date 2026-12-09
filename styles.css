@@ -80,12 +80,8 @@
   color: var(--text-normal);
   border: 1px solid rgba(var(--color-red-rgb), 0.35);
 }
-.gcv-banner--error > .gcv-icon {
+.gcv-banner--error .gcv-error-callout__message > .gcv-icon {
   color: var(--color-red);
-}
-.gcv-banner__text {
-  flex: 1;
-  white-space: pre-wrap;
 }
 
 /* Messages */
@@ -621,4 +617,22 @@
   .gcv-dot--starting {
     animation: none;
   }
+}
+
+.gcv-error-callout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+}
+
+.gcv-error-callout__message,
+.gcv-error-callout__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.gcv-error-callout__actions {
+  flex-wrap: wrap;
 }

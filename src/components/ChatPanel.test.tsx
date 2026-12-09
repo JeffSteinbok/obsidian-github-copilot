@@ -1,6 +1,7 @@
 import { App, Component, TFile } from "obsidian";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { classifyError, failure } from "../services/errors";
 import { createChatStore } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { ChatPanel } from "./ChatPanel";
@@ -12,13 +13,13 @@ function setup() {
   const app = new App();
   app.workspace.getActiveFile.mockReturnValue(new TFile("notes/Today.md"));
   const store = createChatStore({ connection: "ready", models: [{ value: "auto", label: "Auto", group: "auto" }] });
-  const service = { send: vi.fn(), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn() };
+  const service = { send: vi.fn(), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
   const context = {
-    app, store, service, component: new Component(), settings: () => DEFAULT_SETTINGS,
+    app, store, service, pluginVersion: "0.1.1", component: new Component(), settings: () => DEFAULT_SETTINGS,
     updateSettings: vi.fn(async () => {}), openSettings: vi.fn(),
   } as unknown as PluginContextValue;
   const view = render(<PluginContext.Provider value={context}><ChatPanel /></PluginContext.Provider>);
-  return { app, store, service, view };
+  return { app, store, service, view, context };
 }
 
 it("uses a suggestion as an editable draft and includes the active note", async () => {
@@ -40,13 +41,14 @@ it("lets the user disable note context before sending", async () => {
   expect(service.send).toHaveBeenCalledWith("Question", { includeActiveNote: false });
 });
 
-it("shows connection failures and invokes retry", async () => {
+it("shows connection failures and invokes reconnect", async () => {
   const user = userEvent.setup();
   const { store, service } = setup();
-  store.setState({ connection: "error", connectionError: "Unable to connect" });
-  expect(await screen.findByText("Unable to connect")).toBeInTheDocument();
+  const error = classifyError(failure("node-not-found"), "connection");
+  store.setState({ connection: "error", connectionError: error });
+  expect(await screen.findByText(error.message)).toBeInTheDocument();
   expect(screen.getByRole("textbox")).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await user.click(screen.getByRole("button", { name: "Reconnect" }));
   expect(service.reconnect).toHaveBeenCalledOnce();
 });
 
@@ -56,4 +58,53 @@ it("routes a permission decision to the current prompt", async () => {
   store.setState({ permission: { id: "request-1", kind: "write", title: "Edit note" } });
   await user.click(await screen.findByRole("button", { name: "Deny" }));
   expect(service.resolvePermission).toHaveBeenCalledWith("request-1", "deny");
+});
+
+it("offers setup docs and opens settings from the setup banner", async () => {
+  const user = userEvent.setup();
+  const { store, context } = setup();
+  store.setState({ connection: "error", connectionError: classifyError(failure("cli-not-found"), "connection") });
+  expect(await screen.findByRole("link", { name: "Open docs" })).toHaveAttribute("href", expect.stringContaining("#copilot-cli-not-found"));
+  await user.click(screen.getByRole("button", { name: "Open settings" }));
+  expect(context.openSettings).toHaveBeenCalledOnce();
+});
+
+it("shows incomplete responses and provides a private bug report link", async () => {
+  const { store } = setup();
+  const error = classifyError(new Error("Path /private/secret.md ghp_secret"), "turn");
+  store.setState({
+    cliVersion: "1.2.3", nodeVersion: "24.1.0", messages: [
+      { id: "a", role: "assistant", content: "Partial answer.", toolCalls: [], incomplete: true },
+      { id: "e", role: "error", content: error.message, toolCalls: [], error },
+    ],
+  });
+  expect(await screen.findByText("Incomplete")).toBeVisible();
+  const report = screen.getByRole<HTMLAnchorElement>("link", { name: "Report a bug" });
+  expect(new URL(report.href).searchParams.get("error-kind")).toBe("unknown");
+  expect(report.href).not.toMatch(/private|secret|Partial/);
+  expect(screen.queryByText(/private|secret/)).toBeNull();
+});
+
+it("opens the model picker from a rate limit and retries the last prompt on request", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  const error = classifyError(failure("rate-limited"), "turn");
+  store.setState({ messages: [{ id: "e", role: "error", content: error.message, toolCalls: [], error }] });
+  await user.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(service.retry).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Switch model" }));
+  expect(screen.getByRole("listbox")).toBeVisible();
+});
+
+it("copies only approved diagnostics from an error row", async () => {
+  const user = userEvent.setup();
+  const clipboard = vi.spyOn(navigator.clipboard, "writeText");
+  const { store } = setup();
+  const error = classifyError(failure("quota-exhausted"), "turn");
+  store.setState({ cliVersion: "1.2.3", nodeVersion: "24.1.0",
+    messages: [{ id: "e", role: "error", content: error.message, toolCalls: [], error }] });
+  expect(await screen.findByRole("link", { name: "Open billing" })).toHaveAttribute("href", "https://github.com/settings/billing");
+  await user.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+  expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("error-kind: quota-exhausted"));
+  expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("Copilot CLI 1.2.3, Node.js 24.1.0"));
 });
