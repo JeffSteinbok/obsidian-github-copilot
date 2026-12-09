@@ -1,6 +1,6 @@
 {
   "name": "github-copilot-vault-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "An Obsidian sidebar for GitHub Copilot chat, vault tools, and Copilot Fusion.",
   "main": "main.js",
@@ -18,7 +18,14 @@
     "test:sdk": "npm run build && node scripts/smoke-sdk.mjs",
     "version": "node scripts/version-bump.mjs && git add manifest.json versions.json"
   },
-  "keywords": ["obsidian", "copilot", "github", "ai", "agent", "fusion"],
+  "keywords": [
+    "obsidian",
+    "copilot",
+    "github",
+    "ai",
+    "agent",
+    "fusion"
+  ],
   "author": "jeffstei",
   "license": "MIT",
   "dependencies": {
