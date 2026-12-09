@@ -4,7 +4,7 @@ Thank you for helping improve GitHub Copilot Vault Agent. For bugs and feature r
 
 ## Development setup
 
-Use Obsidian Desktop, standalone Node.js (20.19+ on Node 20 or 22.12+), and a separately installed, signed-in [Copilot CLI](https://github.com/github/copilot-cli) available on your PATH. See the [installation instructions](README.md#install) for CLI detection and configuration.
+Use Obsidian Desktop, standalone Node.js (22.22.2+ on Node 22, 24.15.0+ on Node 24, or 26.0.0+), and a separately installed, signed-in [Copilot CLI](https://github.com/github/copilot-cli) available on your PATH. See the [installation instructions](README.md#install) for CLI detection and configuration.
 
 ```bash
 git clone https://github.com/JeffSteinbok/obsidian-github-copilot.git

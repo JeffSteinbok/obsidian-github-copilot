@@ -13,6 +13,9 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # @types/node tracks the lowest supported Node.js major.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       development:
         dependency-type: development
