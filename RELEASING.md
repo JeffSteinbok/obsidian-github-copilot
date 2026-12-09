@@ -18,6 +18,14 @@ The pre-release workflow builds from `main` and ships the beta manifest as
 `manifest.json` in the release assets for BRAT. `versions.json` tracks stable
 releases, so the beta workflow leaves it unchanged.
 
+For a manual install, copy the three assets into
+`<vault>/.obsidian/plugins/github-copilot-vault/`.
+
+The chat view keeps the `github-copilot-vault-agent-chat` type so saved chat
+leaves from 0.1.1 still open. The command IDs stay `open-chat`, `new-chat`, and
+`ask-about-selection`. Obsidian prefixes them with the restored plugin ID
+`github-copilot-vault`.
+
 Both workflows generate and verify GitHub artifact attestations for all three
 assets before publishing. To verify downloaded assets against the repository:
 

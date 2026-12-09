@@ -22,7 +22,7 @@ const require = createRequire(import.meta.url);
 const Plugin = require("../main.js").default;
 const adapter = new stub.FileSystemAdapter();
 const app = { loadLocalStorage: () => null, saveLocalStorage() {}, vault: { adapter, configDir: ".obsidian", getMarkdownFiles: () => [], getRoot: () => ({ children: [] }) }, workspace: { getActiveFile: () => null }, metadataCache: { getFileCache: () => null } };
-const plugin = new Plugin(app, { id: "github-copilot-vault-agent" });
+const plugin = new Plugin(app, { id: "github-copilot-vault" });
 try {
   await plugin.onload();
   plugin.settings.loadUserConfig = false;

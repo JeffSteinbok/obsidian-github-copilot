@@ -1,5 +1,5 @@
 {
-  "id": "github-copilot-vault-agent",
+  "id": "github-copilot-vault",
   "name": "GitHub Copilot Vault Agent",
   "version": "0.1.1",
   "minAppVersion": "1.14.4",

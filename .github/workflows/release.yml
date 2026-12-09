@@ -26,7 +26,7 @@ jobs:
   publish:
     needs: check
     env:
-      PLUGIN_DIR: github-copilot-vault-agent
+      PLUGIN_DIR: github-copilot-vault
     runs-on: ubuntu-latest
     permissions:
       contents: write
