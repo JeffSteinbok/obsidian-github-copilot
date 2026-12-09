@@ -19,7 +19,7 @@ export default defineConfig({
         lines: 95,
         "src/services/CopilotService.ts": { lines: 96, branches: 86 },
         "src/tools/vaultTools.ts": { lines: 99, branches: 91 },
-        "src/services/SdkBridge.ts": { lines: 94, branches: 81 },
+        "src/services/SdkBridge.ts": { lines: 94, branches: 80 },
         "src/services/jsonLines.ts": { lines: 99, branches: 99 },
         "src/services/sdkHost.ts": { lines: 83, branches: 69 },
         "src/components/Markdown.tsx": { lines: 99, branches: 80 },

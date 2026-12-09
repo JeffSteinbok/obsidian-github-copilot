@@ -20,6 +20,12 @@ export const WRITE_TOOL_NAMES = ["vault_create_note", "vault_edit_note", "vault_
 
 const MAX_READ_CHARS = 60_000;
 const SEARCH_YIELD_INTERVAL = 100;
+// Edits covering at least 90% of the normalized note require full replacement approval.
+const FULL_REPLACEMENT_RATIO = 0.9;
+
+function normalizeReplacementText(text: string): string {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").normalize("NFC").trim();
+}
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -291,7 +297,7 @@ export function createVaultTools(app: App, fs?: VaultFs) {
   const edit = defineTool("vault_edit_note", {
     title: "Edit note",
     description:
-      "Edit an existing note. Provide `find` and `replace` to change one exact passage. Use only `content` for whole-note replacements, which require approval.",
+      "Edit an existing note. Provide `find` and `replace` to change one exact passage. Use only `content` for replacements covering 90% or more of the normalized note, which require approval.",
     parameters: {
       type: "object",
       properties: {
@@ -308,13 +314,18 @@ export function createVaultTools(app: App, fs?: VaultFs) {
         const find = textArg(args.find, "find");
         const replace = textArg(args.replace, "replace");
         if (!find || args.content !== undefined) throw new Error("Provide either a non-empty find and replace, or full content.");
+        const normalizedFind = normalizeReplacementText(find);
         let previous = "";
         await app.vault.process(file, (text) => {
-          if (find.trimEnd() === text.trimEnd()) throw new Error("Use `content` to replace the entire note. Full replacements require approval.");
-          previous = text;
+          const normalizedNote = normalizeReplacementText(text);
           const position = text.indexOf(find);
+          if (normalizedFind === normalizedNote ||
+            (position >= 0 && normalizedFind.length >= normalizedNote.length * FULL_REPLACEMENT_RATIO)) {
+            throw new Error("Use `content` to replace all or nearly all of the note. Full replacements require approval.");
+          }
           if (position < 0) throw new Error("`find` text not found.");
           if (text.indexOf(find, position + 1) >= 0) throw new Error("`find` text occurs more than once; make it unique.");
+          previous = text;
           return text.slice(0, position) + replace + text.slice(position + find.length);
         });
         return `Edited ${file.path}\n\nPrevious content:\n${truncate(previous)}`;

@@ -37,16 +37,38 @@ describe("vault_edit_note", () => {
 
   it.each([
     ["whole note", "whole note"],
+    ["\nwhole note", "whole note"],
+    ["  whole note", "whole note"],
+    ["\uFEFFwhole note", "whole note"],
+    ["whole note", "\uFEFFwhole note"],
+    ["line one\r\nline two", "line one\nline two"],
+    ["line one\rline two", "line one\nline two"],
+    ["Cafe\u0301", "Café"],
+    ["Café", "Cafe\u0301"],
     ["whole note\n", "whole note"],
     ["whole note  \t\r\n", "whole note "],
     ["whole note", "whole note\n"],
-  ])("requires approval when %j is covered by %j after trimming trailing whitespace", async (text, find) => {
+  ])("requires approval when %j is covered by %j after normalization", async (text, find) => {
     const { edit, get } = setup(text);
     await expect(edit.handler({ path: "a.md", find, replace: "new" }))
       .rejects.toThrow(/Full replacements require approval/);
     expect(get()).toBe(text);
     await expect(edit.handler({ path: "a.md", content: "new" })).resolves.toBe("Replaced content of a.md");
     expect(get()).toBe("new");
+  });
+
+  it.each([90, 91])("requires approval when a passage covers %i%% of the normalized note", async (length) => {
+    const note = `\uFEFF\r\n  ${"x".repeat(length)}${"y".repeat(100 - length)}  \r\n`;
+    const { edit, get } = setup(note);
+    await expect(edit.handler({ path: "a.md", find: "x".repeat(length), replace: "new" }))
+      .rejects.toThrow(/Full replacements require approval/);
+    expect(get()).toBe(note);
+  });
+
+  it("allows an exact passage just below the threshold and preserves the rest verbatim", async () => {
+    const { edit, get } = setup(`\uFEFF\r\n${"x".repeat(89)}${"y".repeat(11)} \r\n`);
+    await expect(edit.handler({ path: "a.md", find: "x".repeat(89), replace: "new" })).resolves.toMatch(/^Edited a.md/);
+    expect(get()).toBe(`\uFEFF\r\nnew${"y".repeat(11)} \r\n`);
   });
 
   it.each([
@@ -69,6 +91,7 @@ describe("vault_edit_note", () => {
     const { edit, get } = setup("x x");
     await expect(edit.handler({ path: "a.md", find: "x", replace: "y" })).rejects.toThrow(/more than once/);
     await expect(edit.handler({ path: "a.md", find: "z", replace: "y" })).rejects.toThrow(/not found/);
+    await expect(edit.handler({ path: "a.md", find: "missing long text", replace: "y" })).rejects.toThrow(/not found/);
     expect(get()).toBe("x x");
   });
 
