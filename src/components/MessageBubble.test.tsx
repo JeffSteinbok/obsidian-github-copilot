@@ -11,13 +11,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(message: ChatMessage) {
+function setup(message: ChatMessage, container?: HTMLElement) {
   const app = new App();
   const replaceSelection = vi.fn();
   const workspace = app.workspace as typeof app.workspace & { activeEditor: { editor: { replaceSelection: typeof replaceSelection } } };
   workspace.activeEditor = { editor: { replaceSelection } };
   const context = { app, component: new Component(), store: createChatStore() } as unknown as PluginContextValue;
-  render(<PluginContext.Provider value={context}><MessageBubble message={message} /></PluginContext.Provider>);
+  render(<PluginContext.Provider value={context}><MessageBubble message={message} /></PluginContext.Provider>, { container });
   return { app, replaceSelection };
 }
 
@@ -40,6 +40,27 @@ it("opens rendered internal links in the Obsidian workspace", async () => {
   const { app } = setup({ id: "m", role: "assistant", content: "[[Related note#Heading|Open note]]", toolCalls: [] });
   await user.click(screen.getByRole("link", { name: "Open note" }));
   expect(app.workspace.openLinkText).toHaveBeenCalledWith("Related note#Heading", "", false);
+});
+
+it("opens wikilinks rendered in a popout from the main window's DOM realm", () => {
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  try {
+    const popout = iframe.contentWindow as Window & typeof globalThis;
+    const { app } = setup({
+      id: "m", role: "assistant", content: "[[Related note#Heading|Open note]]", toolCalls: [],
+    }, popout.document.body.appendChild(popout.document.createElement("div")));
+    const link = popout.document.querySelector("a.internal-link");
+    expect(link).toBeInstanceOf(window.Element);
+    expect(link).not.toBeInstanceOf(popout.Element);
+    const click = new popout.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    link?.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(app.workspace.openLinkText).toHaveBeenCalledWith("Related note#Heading", "", true);
+  } finally {
+    cleanup();
+    iframe.remove();
+  }
 });
 
 it("copies a finished response", async () => {

@@ -2,6 +2,10 @@ import { useEffect, useRef } from "react";
 import { renderAssistantMarkdown } from "./assistantMarkdown";
 import { usePlugin } from "./context";
 
+function isElement(target: EventTarget | null): target is Element {
+  return target !== null && "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
+}
+
 /** Renders markdown with Obsidian's own renderer so wikilinks, callouts and code blocks match the vault. */
 export function Markdown({ content, streaming }: { content: string; streaming?: boolean }) {
   const { app } = usePlugin();
@@ -28,8 +32,8 @@ export function Markdown({ content, streaming }: { content: string; streaming?: 
     // Internal links open in the workspace instead of navigating the Electron window.
     const onClick = (evt: MouseEvent) => {
       const targetEl = evt.target;
-      if (!(targetEl instanceof (el.ownerDocument.defaultView ?? window).Element)) return;
-      const link = targetEl.closest<HTMLAnchorElement>("a.internal-link");
+      if (!isElement(targetEl)) return;
+      const link = targetEl.closest("a.internal-link");
       if (!link) return;
       evt.preventDefault();
       const target = link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
