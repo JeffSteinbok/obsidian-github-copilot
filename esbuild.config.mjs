@@ -8,7 +8,7 @@ const prod = process.argv[2] === "production";
 
 const context = await esbuild.context({
   banner: {
-    js: "/* GitHub Copilot — bundled by esbuild. Source: https://github.com/JeffSteinbok/obsidian-github-copilot */",
+    js: "/* GitHub Copilot Vault Agent — bundled by esbuild. Source: https://github.com/JeffSteinbok/obsidian-github-copilot */",
   },
   entryPoints: ["src/main.ts"],
   bundle: true,

@@ -61,7 +61,7 @@ it("warns about a log write failure once per failure period in debug mode", () =
   level = "debug";
   logger.log("info", "write.failed");
   logger.log("info", "write.failed");
-  expect(console.warn).toHaveBeenCalledExactlyOnceWith("[GitHub Copilot] Could not write the local diagnostic log.");
+  expect(console.warn).toHaveBeenCalledExactlyOnceWith("[GitHub Copilot Vault Agent] Could not write the local diagnostic log.");
   rmSync(directory);
   logger.log("info", "write.succeeded");
   expect(existsSync(current)).toBe(true);

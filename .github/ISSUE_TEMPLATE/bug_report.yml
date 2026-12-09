@@ -1,5 +1,5 @@
 name: 🐛 Bug report
-description: Report a reproducible issue with GitHub Copilot for Obsidian
+description: Report a reproducible issue with GitHub Copilot Vault Agent
 labels: ["bug"]
 body:
   - type: markdown
@@ -10,7 +10,7 @@ body:
     id: plugin-version
     attributes:
       label: Plugin version
-      description: Find this in Settings → Community plugins → GitHub Copilot.
+      description: Find this in Settings → Community plugins → GitHub Copilot Vault Agent.
       placeholder: "e.g. 0.1.0"
     validations:
       required: true
@@ -65,5 +65,5 @@ body:
     id: logs
     attributes:
       label: Relevant diagnostic logs
-      description: Optional. Enable diagnostic logging in Settings → GitHub Copilot and copy relevant entries from the local log folder shown there. Redact personal paths and never include prompts, note content, tokens, or credentials.
+      description: Optional. Enable diagnostic logging in Settings → GitHub Copilot Vault Agent and copy relevant entries from the local log folder shown there. Redact personal paths and never include prompts, note content, tokens, or credentials.
       render: text

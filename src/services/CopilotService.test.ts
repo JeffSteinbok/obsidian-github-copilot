@@ -34,7 +34,7 @@ describe("CopilotService.onEvent", () => {
       expect(connect).not.toHaveBeenCalled();
       expect(store.getState().busy).toBe(false);
       expect(store.getState().messages).toEqual([
-        expect.objectContaining({ role: "notice", content: expect.stringContaining("Wait for Copilot to connect") }),
+        expect.objectContaining({ role: "notice", content: expect.stringContaining("Wait for the Copilot CLI to connect") }),
       ]);
     });
   });

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping improve this community plugin. For bugs and feature requests, use the repository's [issue templates](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/new/choose); include reproduction steps and relevant redacted logs when applicable. See the [README](README.md#troubleshooting) for how to collect diagnostic logs.
+Thank you for helping improve GitHub Copilot Vault Agent. For bugs and feature requests, use the repository's [issue templates](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/new/choose); include reproduction steps and relevant redacted logs when applicable. See the [README](README.md#troubleshooting) for how to collect diagnostic logs.
 
 ## Development setup
 

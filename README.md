@@ -1,4 +1,4 @@
-# GitHub Copilot
+# GitHub Copilot Vault Agent
 
 **This is an unofficial community plugin. It is not affiliated with or endorsed by GitHub or GitHub Copilot.**
 
@@ -12,7 +12,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 **Tested on macOS only so far.**
 
-![GitHub Copilot chat pane in Obsidian](docs/images/copilot-pane.png)
+![GitHub Copilot Vault Agent chat pane in Obsidian](docs/images/copilot-pane.png)
 
 ## Features
 
@@ -26,7 +26,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 ## Requirements
 
 - Obsidian 1.14.4 or later on desktop. Obsidian Mobile is not supported.
-- A current standalone [Node.js LTS](https://nodejs.org/) release. If auto-detection fails, set **Settings → GitHub Copilot → Node.js path**, then click **Reconnect**.
+- A current standalone [Node.js LTS](https://nodejs.org/) release. If auto-detection fails, set **Settings → GitHub Copilot Vault Agent → Node.js path**, then click **Reconnect**.
 - A GitHub account with an active Copilot subscription and the [GitHub Copilot CLI](https://github.com/github/copilot-cli) installed separately and signed in (`copilot` then `/login`). Make sure `copilot` is available on your PATH before installing the plugin.
 - On Windows, use the native `copilot.exe`, not a `copilot.cmd` shim.
 
@@ -34,10 +34,12 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 1. Install the [Copilot CLI](https://github.com/github/copilot-cli), make sure `copilot` runs from your PATH, and sign in with `/login`. Install standalone Node.js as described above.
 2. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/JeffSteinbok/obsidian-github-copilot/releases/latest).
-3. Copy them into `<vault>/.obsidian/plugins/github-copilot-vault/`, then enable **GitHub Copilot** under Obsidian's Community plugins.
-4. Open the Copilot sidebar. If the CLI is not detected, set its full executable path under **Settings → GitHub Copilot → Copilot CLI path** and click **Reconnect**. The plugin also checks common installation directories; desktop apps can inherit a different PATH from your terminal.
+3. Copy them into `<vault>/.obsidian/plugins/github-copilot-vault-agent/`, then enable **GitHub Copilot Vault Agent** under Obsidian's Community plugins.
+4. Open the chat sidebar. If the CLI is not detected, set its full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. The plugin also checks common installation directories; desktop apps can inherit a different PATH from your terminal.
 
-When upgrading, back up the plugin folder first and replace only those three files. Leave `data.json` in place to keep your settings.
+If you installed the old `github-copilot-vault` ID manually or via BRAT, disable it in Obsidian and back up its plugin folder. For a manual install, rename the folder to `github-copilot-vault-agent` and replace the three release files. For BRAT, reinstall from the same repository and copy `data.json` from the backup into the new plugin folder before enabling it. That file contains your vault settings, including any saved CLI and Node.js paths from older releases. Existing device-local paths are picked up automatically.
+
+For later upgrades, replace the three release files and leave `data.json` in place.
 
 ## Development
 
@@ -57,8 +59,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 
 ## Troubleshooting
 
-1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot**, then reproduce the problem.
-2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot for Obsidian/`. With **Debug** selected, all entries also appear in Obsidian's developer console. Other enabled levels show only errors in the console, and **Off** disables logging.
+1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
+2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. With **Debug** selected, all entries also appear in Obsidian's developer console. Other enabled levels show only errors in the console, and **Off** disables logging.
 3. Include relevant entries with a bug report after reviewing and redacting personal paths or other sensitive information. The plugin logs connection stages and error codes, not transcripts, credentials, note contents, tool arguments or raw CLI output.
 4. Set the log level back to **Info** or **Off** when finished. The plugin keeps at most two log files of up to 1 MiB each.
 

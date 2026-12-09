@@ -1,6 +1,6 @@
 {
-  "id": "github-copilot-vault",
-  "name": "GitHub Copilot",
+  "id": "github-copilot-vault-agent",
+  "name": "GitHub Copilot Vault Agent",
   "version": "0.1.0",
   "minAppVersion": "1.14.4",
   "description": "Chat with GitHub Copilot in a sidebar. Ask questions about your notes, let the agent work in your vault, and use Copilot Fusion.",

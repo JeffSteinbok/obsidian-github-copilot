@@ -14,6 +14,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const settings = this.plugin.settings;
     const state = this.plugin.store.getState();
     containerEl.empty();
+    containerEl.createEl("h2", { text: "GitHub Copilot Vault Agent" });
 
     const status = containerEl.createDiv({ cls: "gcv-settings-status" });
     const detected = resolveCliPath(settings.cliPath);
@@ -23,7 +24,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           ? `Connected · Copilot CLI ${state.cliVersion ?? ""}${state.login ? ` · signed in as ${state.login}` : ""}`
           : state.connection === "error"
             ? `Not connected: ${state.connectionError ?? "unknown error"}`
-            : "Not connected yet. Open the Copilot panel to start.",
+            : "Not connected yet. Open the chat panel to start.",
     });
 
     new Setting(containerEl).setName("Connection").setHeading();

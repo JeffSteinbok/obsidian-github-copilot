@@ -1,5 +1,5 @@
 name: ✨ Feature request
-description: Suggest an improvement to GitHub Copilot for Obsidian
+description: Suggest an improvement to GitHub Copilot Vault Agent
 labels: ["enhancement"]
 body:
   - type: textarea
