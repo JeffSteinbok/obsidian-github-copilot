@@ -37,7 +37,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 3. Copy them into `<vault>/.obsidian/plugins/github-copilot-vault-agent/`, then enable **GitHub Copilot Vault Agent** under Obsidian's Community plugins.
 4. Open the chat sidebar. If the CLI is not detected, set its full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. The plugin also checks common installation directories; desktop apps can inherit a different PATH from your terminal.
 
-If you installed the old `github-copilot-vault` ID manually or via BRAT, disable it in Obsidian and back up its plugin folder. For a manual install, rename the folder to `github-copilot-vault-agent` and replace the three release files. For BRAT, reinstall from the same repository and copy `data.json` from the backup into the new plugin folder before enabling it. That file contains your vault settings, including any saved CLI and Node.js paths from older releases. Existing device-local paths are picked up automatically.
+If you installed the old `github-copilot-vault` ID manually or via BRAT, disable it in Obsidian and back up its plugin folder. For a manual install, rename the folder to `github-copilot-vault-agent` and replace the three release files. For BRAT, reinstall from the same repository and copy `data.json` from the backup into the new plugin folder before enabling it. That file contains your vault settings, including any saved CLI and Node.js paths from older releases.
 
 For later upgrades, replace the three release files and leave `data.json` in place.
 

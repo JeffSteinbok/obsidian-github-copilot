@@ -14,7 +14,6 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const settings = this.plugin.settings;
     const state = this.plugin.store.getState();
     containerEl.empty();
-    containerEl.createEl("h2", { text: "GitHub Copilot Vault Agent" });
 
     const status = containerEl.createDiv({ cls: "gcv-settings-status" });
     const detected = resolveCliPath(settings.cliPath);

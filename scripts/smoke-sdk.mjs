@@ -21,7 +21,7 @@ Module._load = function (req, ...rest) { return req === "obsidian" ? stub : orig
 const require = createRequire(import.meta.url);
 const Plugin = require("../main.js").default;
 const adapter = new stub.FileSystemAdapter();
-const app = { loadLocalStorage: () => null, saveLocalStorage() {}, vault: { adapter, configDir: ".obsidian", getMarkdownFiles: () => [], getRoot: () => ({ children: [] }) }, workspace: { getActiveFile: () => null }, metadataCache: { getFileCache: () => null } };
+const app = { vault: { adapter, configDir: ".obsidian", getMarkdownFiles: () => [], getRoot: () => ({ children: [] }) }, workspace: { getActiveFile: () => null }, metadataCache: { getFileCache: () => null } };
 const plugin = new Plugin(app, { id: "github-copilot-vault-agent" });
 try {
   await plugin.onload();
