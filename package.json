@@ -32,8 +32,8 @@
     "@microsoft/copilot-sdk": "^2.0.5",
     "dompurify": "^3.5.1",
     "marked": "^18.4.1",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
@@ -41,8 +41,8 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "^20.19.37",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^4.1.12",
     "esbuild": "^0.25.12",
     "eslint": "^9.39.5",
