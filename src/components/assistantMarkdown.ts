@@ -36,13 +36,16 @@ const markdown = new Marked({
       if (!match || !match[1].trim() || this.lexer.state.inLink) return;
       return { type: "wikiLink", raw: match[0], target: match[1].trim(), label: match[2] ?? match[1] };
     },
-    renderer({ target, label }) {
+    renderer(token) {
+      const target: unknown = token.target;
+      const label: unknown = token.label;
+      if (typeof target !== "string" || typeof label !== "string") return "";
       return `<a class="internal-link" href="#" data-href="${escapeHtml(target)}">${escapeHtml(label)}</a>`;
     },
   }],
 });
 
-export function renderAssistantMarkdown(content: string): DocumentFragment {
+export function renderAssistantMarkdown(content: string, ownerDocument: Document): DocumentFragment {
   return DOMPurify.sanitize(markdown.parse(content, { async: false }), {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
@@ -52,5 +55,5 @@ export function renderAssistantMarkdown(content: string): DocumentFragment {
     ALLOWED_ATTR: ["class", "data-href", "href", "rel", "start", "target"],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
-  }) ?? document.createDocumentFragment();
+  }) ?? ownerDocument.createDocumentFragment();
 }

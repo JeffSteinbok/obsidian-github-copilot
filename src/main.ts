@@ -6,10 +6,15 @@ import { createChatStore, type ChatStore } from "./store/chatStore";
 import { DEFAULT_SETTINGS, VIEW_TYPE_COPILOT_VAULT, type CopilotVaultSettings } from "./types/settings";
 import { ChatView } from "./views/ChatView";
 
-function executablePaths(data: Partial<CopilotVaultSettings> | null) {
+function settingsRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+}
+
+function executablePaths(data: unknown) {
+  const { cliPath, nodePath } = settingsRecord(data);
   return {
-    cliPath: typeof data?.cliPath === "string" ? data.cliPath : DEFAULT_SETTINGS.cliPath,
-    nodePath: typeof data?.nodePath === "string" ? data.nodePath : DEFAULT_SETTINGS.nodePath,
+    cliPath: typeof cliPath === "string" ? cliPath : DEFAULT_SETTINGS.cliPath,
+    nodePath: typeof nodePath === "string" ? nodePath : DEFAULT_SETTINGS.nodePath,
   };
 }
 
@@ -20,9 +25,10 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
 
   async onload(): Promise<void> {
     registerIcons();
-    const { cliPath, nodePath, ...synced } = await this.loadData() ?? {};
-    const local = this.app.loadLocalStorage(this.pathsStorageKey);
-    const previousLocal = local ?? this.app.loadLocalStorage("github-copilot-vault:executable-paths");
+    const saved: unknown = await this.loadData();
+    const { cliPath, nodePath, ...synced } = settingsRecord(saved);
+    const local: unknown = this.app.loadLocalStorage(this.pathsStorageKey);
+    const previousLocal: unknown = local ?? this.app.loadLocalStorage("github-copilot-vault:executable-paths");
     const hasLegacyPaths = cliPath !== undefined || nodePath !== undefined;
     const paths = executablePaths(previousLocal ?? { cliPath, nodePath });
     this.settings = { ...DEFAULT_SETTINGS, ...synced, ...paths };
@@ -67,8 +73,8 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     this.addSettingTab(new CopilotVaultSettingTab(this.app, this));
   }
 
-  async onunload(): Promise<void> {
-    await this.service?.dispose();
+  onunload(): void {
+    void this.service?.dispose();
   }
 
   async updateSettings(patch: Partial<CopilotVaultSettings>): Promise<void> {

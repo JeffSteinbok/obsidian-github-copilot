@@ -1,6 +1,6 @@
 import esbuild from "esbuild";
 import process from "node:process";
-import builtins from "builtin-modules";
+import { builtinModules } from "node:module";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -17,8 +17,8 @@ const context = await esbuild.context({
     "electron",
     "@codemirror/*",
     "@lezer/*",
-    ...builtins,
-    ...builtins.map((m) => `node:${m}`),
+    ...builtinModules,
+    "node:*",
   ],
   // Obsidian runs plugins as CJS inside Electron's renderer with Node integration.
   platform: "neutral",

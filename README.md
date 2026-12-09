@@ -64,25 +64,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 3. Include relevant entries with a bug report after reviewing and redacting personal paths or other sensitive information. The plugin logs connection stages and error codes, not transcripts, credentials, note contents, tool arguments or raw CLI output.
 4. Set the log level back to **Info** or **Off** when finished. The plugin keeps at most two log files of up to 1 MiB each.
 
-## Releases
-
-Maintainers can run **Actions → Release → Run workflow** on `main` and select
-**patch**, **minor**, or **major**. The workflow runs checks, bumps the manifest and
-package versions together, pushes the version commit and tag, and publishes the
-three plugin files.
-
-Both **Release** and **Pre-release (BRAT beta)** use GitHub's automatic
-`GITHUB_TOKEN` by default. If branch or tag rules require a different authorized
-identity for the push, maintainers can set the optional `PAT_TOKEN` repository
-secret to a personal access token with permission to push the version commit
-and tag under those rules. Both workflows use that token for checkout and the
-push when it is set to a non-placeholder value. Publishing the GitHub release
-uses `GITHUB_TOKEN` in either case.
-
-The pre-release workflow builds from `main` and ships the beta manifest as
-`manifest.json` in the release assets for BRAT. `versions.json` tracks stable
-releases, so the beta workflow leaves it unchanged.
-
 ## Privacy
 
 - The plugin requires a GitHub account with an active Copilot subscription. It sends requests through your local Copilot CLI. Prompts, selected text and information the agent reads may be sent to the Copilot service. When enabled, the current-note toggle attaches the note path to new messages.
@@ -90,3 +71,10 @@ releases, so the beta workflow leaves it unchanged.
 - The CLI runs with your vault as its working directory. Chat sessions expose the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. The vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in chat sessions.
 - Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. Full-note replacements always prompt. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
 - Assistant Markdown is sanitized and rendered independently of Obsidian's Markdown processors. Remote Markdown images appear as links and only open when clicked.
+
+### Desktop APIs
+
+- The plugin uses `child_process` to start a separate Node.js host, which starts the Copilot CLI. Both launch without a shell.
+- The plugin uses `fs` to locate the Node.js and Copilot CLI executables, create and clean up the temporary host script, write local diagnostics, and check for linked or special files before vault tools access them. Vault note content goes through Obsidian's vault API.
+- The search and list tools enumerate Markdown notes and folder entries through Obsidian's vault API. The configured settings folder is excluded.
+- The Copy button writes an assistant response to the clipboard. The plugin does not read the clipboard.

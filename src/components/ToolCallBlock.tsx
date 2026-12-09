@@ -20,16 +20,14 @@ const FRIENDLY: Record<string, string> = {
 
 export function toolSummary(call: ToolCall): string {
   const args = (call.args ?? {}) as Record<string, unknown>;
-  const target = [args.path, args.query, args.folder, args.url, args.command, args.pattern].find((v) => typeof v === "string") as
-    | string
-    | undefined;
+  const target = [args.path, args.query, args.folder, args.url, args.command, args.pattern].find((v) => typeof v === "string");
   const label = FRIENDLY[call.name] ?? call.name.replace(/[_-]+/g, " ");
   return target ? `${label} · ${target.length > 60 ? `${target.slice(0, 57)}…` : target}` : label;
 }
 
 export function ToolCallBlock({ call }: { call: ToolCall }) {
   const icon = call.status === "running" ? "loader" : call.status === "failed" ? "x-circle" : "check-circle-2";
-  const args = call.args && Object.keys(call.args as object).length ? JSON.stringify(call.args, null, 2) : undefined;
+  const args = call.args && Object.keys(call.args).length ? JSON.stringify(call.args, null, 2) : undefined;
   return (
     <details className={`gcv-tool gcv-tool--${call.status}`}>
       <summary>

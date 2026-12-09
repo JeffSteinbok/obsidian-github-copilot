@@ -46,7 +46,7 @@ it("honors threshold changes for both console and disk", () => {
   logger.log("info", "connection.ready");
   logger.log("warn", "connection.retry");
   expect(console.debug).toHaveBeenCalledWith(expect.stringContaining("connection.trace"));
-  expect(console.info).toHaveBeenCalledWith(expect.stringContaining("connection.ready"));
+  expect(console.debug).toHaveBeenCalledWith(expect.stringContaining("connection.ready"));
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("connection.retry"));
 });
 
