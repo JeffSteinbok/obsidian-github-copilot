@@ -5,7 +5,7 @@ const bundle = await readFile(path, "utf8");
 const scriptPatterns = [
   /\bcreateElement\s*\(\s*\\?["'`]script\\?["'`]/i,
   /\bcreateElementNS\s*\([^,]*,\s*\\?["'`]script\\?["'`]/i,
-  /\binnerHTML\s*=\s*(?:"(?:[^"\\\r\n]|\\.)*?<script\b|'(?:[^'\\\r\n]|\\.)*?<script\b|`(?:[^`\\]|\\.)*?<script\b)/i,
+  /<script\b/i,
 ];
 
 const matches = scriptPatterns.filter((pattern) => pattern.test(bundle));
