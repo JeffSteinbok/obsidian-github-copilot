@@ -37,3 +37,49 @@ The recorder forwards the CLI traffic and writes only allowlisted method names, 
 Describe the change and how you tested it, link related issues, and add focused tests for behavior changes. Run the checks above before submitting. Avoid including private vault contents, credentials, or personal paths in issues, logs, screenshots, and pull requests.
 
 Maintainers can find the stable and beta release procedures in [RELEASING.md](RELEASING.md).
+
+## Community-directory checks
+
+The Ubuntu CI job runs the official
+[Obsidian Workflows action](https://github.com/obsidianmd/obsidian-workflows)
+with scanner lint and strict policy enforcement. It validates the manifest and
+repository, checks the built bundle, and runs Obsidian's Stylelint and type-aware
+ESLint configurations. The hosted community directory also checks published
+releases. CI gives the Action its own checkout and dependencies because the
+Action's older Obsidian ESLint plugin uses a different API cache format.
+
+Local lint treats warnings as errors and uses Obsidian's recommended type-checked
+rules, including `@typescript-eslint/unbound-method`. The local
+`prefer-create-el` check also guards owner-document calls because the upstream
+rule misses them when `Document.win` is typed as `Window`. Preserve the
+destination document when rendering into popouts. The standalone SDK host
+imports `node:timers` because it runs under Node.js. With diagnostic logging
+enabled, the console receives errors and the opt-in log records the selected
+level.
+
+Run the supplemental checks from the repository root:
+
+```bash
+node scripts/check-behaviour.mjs
+npm audit --audit-level=none
+npm audit --omit=dev --audit-level=moderate
+```
+
+The behavior inventory reports filesystem and child-process imports, clipboard
+references, and vault enumeration in the plugin source. Each allowed file and
+category points to its README disclosure. If a change needs an additional
+allowance, update the corresponding disclosure and the allowlist together.
+The full audit reports development advisories. The production audit gates on
+moderate or higher severity.
+
+CI builds the same Git snapshot twice in separate directories, each with a
+fresh lockfile install, and compares `main.js` byte-for-byte. To repeat it
+locally for a committed revision:
+
+```bash
+builds=$(mktemp -d)
+bash scripts/build-release-assets.sh HEAD "$builds/first"
+bash scripts/build-release-assets.sh HEAD "$builds/second"
+cmp "$builds/first/main.js" "$builds/second/main.js"
+rm -r "$builds"
+```

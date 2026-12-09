@@ -26,8 +26,15 @@ leaves from 0.1.1 still open. The command IDs stay `open-chat`, `new-chat`, and
 `ask-about-selection`. Obsidian prefixes them with the restored plugin ID
 `github-copilot-vault`.
 
-Both workflows generate and verify GitHub artifact attestations for all three
-assets before publishing. To verify downloaded assets against the repository:
+Both workflows create the version commit and tag locally, then rebuild from a
+clean archive of that tag. They compare `main.js`, `manifest.json`, and
+`styles.css` byte-for-byte against the staged release assets. The beta rebuild
+copies `manifest-beta.json` to `manifest.json`, matching the BRAT asset.
+Each workflow generates attestations for the staged files and verifies all
+three with `gh attestation verify`, scoped to the repository and signing workflow,
+before pushing the commit and tag and publishing the release.
+
+To verify downloaded assets against the repository:
 
 ```bash
 for asset in main.js manifest.json styles.css; do

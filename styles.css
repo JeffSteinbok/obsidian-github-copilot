@@ -300,7 +300,7 @@
   padding: 12px;
   border-radius: 14px;
   background: var(--gcv-fusion-gradient);
-  color: white;
+  color: #fff;
   box-shadow: 0 6px 20px rgba(139, 92, 246, 0.3);
 }
 .gcv-welcome__logo svg {
@@ -562,7 +562,7 @@
   border-radius: 999px;
   font-size: var(--font-smallest);
   font-weight: var(--font-semibold);
-  color: white;
+  color: #fff;
   background: var(--gcv-fusion-gradient);
   white-space: nowrap;
 }

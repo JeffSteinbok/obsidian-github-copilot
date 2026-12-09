@@ -45,30 +45,23 @@ it("honors threshold changes for both console and disk", () => {
   logger.log("debug", "connection.trace");
   logger.log("info", "connection.ready");
   logger.log("warn", "connection.retry");
-  expect(console.debug).toHaveBeenCalledWith(expect.stringContaining("connection.trace"));
-  expect(console.debug).toHaveBeenCalledWith(expect.stringContaining("connection.ready"));
-  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("connection.retry"));
+  expect(readFileSync(current, "utf8")).toContain('"event":"connection.trace"');
+  expect(console.debug).not.toHaveBeenCalled();
+  expect(console.info).not.toHaveBeenCalled();
+  expect(console.warn).not.toHaveBeenCalled();
 });
 
-it("warns about a log write failure once per failure period in debug mode", () => {
-  let level: LogLevel = "info";
-  const logger = new Logger(() => level, directory);
+it("continues logging after a disk write failure without using the console for warnings", () => {
+  const logger = new Logger(() => "debug", directory);
   const current = join(directory, "copilot.log");
   rmSync(directory, { recursive: true });
   writeFileSync(directory, "");
-  logger.log("info", "write.failed");
+  logger.log("warn", "write.failed");
   expect(console.warn).not.toHaveBeenCalled();
-  level = "debug";
-  logger.log("info", "write.failed");
-  logger.log("info", "write.failed");
-  expect(console.warn).toHaveBeenCalledExactlyOnceWith("[GitHub Copilot Vault Agent] Could not write the local diagnostic log.");
+  expect(console.error).not.toHaveBeenCalled();
   rmSync(directory);
-  logger.log("info", "write.succeeded");
-  expect(existsSync(current)).toBe(true);
-  rmSync(directory, { recursive: true });
-  writeFileSync(directory, "");
-  logger.log("info", "write.failed");
-  expect(console.warn).toHaveBeenCalledTimes(2);
+  logger.log("warn", "write.succeeded");
+  expect(readFileSync(current, "utf8")).toContain('"event":"write.succeeded"');
 });
 
 it("keeps at most two log files limited by UTF-8 bytes", () => {

@@ -18,8 +18,6 @@ export function logDirectory(): string {
 
 /** Log fixed event names and allowlisted metadata only, never SDK error messages or tool data. */
 export class Logger {
-  private warned = false;
-
   constructor(private readonly level: () => LogLevel, private readonly directory = logDirectory()) {}
 
   log(level: EnabledLevel, event: string, fields: Record<string, LogValue> = {}): void {
@@ -28,9 +26,6 @@ export class Logger {
     const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
     if (level === "error") {
       console.error(`[GitHub Copilot Vault Agent] ${line}`);
-    } else if (configuredLevel === "debug") {
-      if (level === "warn") console.warn(`[GitHub Copilot Vault Agent] ${line}`);
-      else console.debug(`[GitHub Copilot Vault Agent] ${line}`);
     }
     if (Buffer.byteLength(line) + 1 > MAX_BYTES) return;
     try {
@@ -50,12 +45,8 @@ export class Logger {
       } finally {
         closeSync(file);
       }
-      this.warned = false;
     } catch {
-      if (configuredLevel === "debug" && !this.warned) {
-        console.warn("[GitHub Copilot Vault Agent] Could not write the local diagnostic log.");
-        this.warned = true;
-      }
+      // Diagnostics are best effort and must not interrupt plugin operations.
     }
   }
 }

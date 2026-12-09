@@ -12,6 +12,7 @@ export default defineConfig([
     files: ["src/**/*.{ts,tsx}"],
     rules: {
       "obsidianmd/prefer-create-el": "error",
+      "no-console": ["error", { allow: ["error"] }],
       // The upstream rule skips owner documents because Document.win is typed
       // as Window, which does not declare Obsidian's global DOM helpers.
       "no-restricted-syntax": [
