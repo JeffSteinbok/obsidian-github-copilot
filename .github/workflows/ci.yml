@@ -28,7 +28,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck:test
       - run: npm run test:coverage
+      - run: node --test scripts/check-bundle-scripts.test.mjs
       - run: npm run build
+      - run: node scripts/check-bundle-scripts.mjs
 
   community-directory:
     runs-on: ubuntu-latest
