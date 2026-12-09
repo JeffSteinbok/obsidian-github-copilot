@@ -38,7 +38,7 @@
     "builtin-modules": "3.3.0",
     "esbuild": "^0.25.12",
     "jsdom": "^29.0.2",
-    "obsidian": "^1.12.3",
+    "obsidian": "1.14.4",
     "oxlint": "^1.96.0",
     "tslib": "2.4.0",
     "typescript": "^5.9.3",
