@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
+globalThis.window ??= globalThis;
+
 const vault = fs.mkdtempSync(path.join(os.tmpdir(), "gcv-smoke-"));
 class Base { constructor() {} }
 const stub = {
