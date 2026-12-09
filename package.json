@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings src scripts esbuild.config.mjs vitest.config.mts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:sdk": "npm run build && node scripts/smoke-sdk.mjs",
     "version": "node scripts/version-bump.mjs && git add manifest.json versions.json"
@@ -33,6 +34,7 @@
     "@types/node": "^20.19.37",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "builtin-modules": "3.3.0",
     "esbuild": "^0.25.12",
     "jsdom": "^29.0.2",

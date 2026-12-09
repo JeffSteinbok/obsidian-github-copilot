@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App, FileSystemAdapter, TFile } from "obsidian";
+import { App, FileSystemAdapter, TExternalFile, TFile, TFolder } from "obsidian";
 import { createVaultTools, safeVaultPath, searchVault } from "./vaultTools";
 
 describe("safeVaultPath", () => {
@@ -103,5 +103,82 @@ describe("vault path safety", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("vault tools", () => {
+  const setup = () => {
+    const app = new App();
+    const tools = createVaultTools(app as unknown as import("obsidian").App);
+    const tool = (name: string) => {
+      const found = tools.find((item) => item.name === name);
+      if (!found) throw new Error(`Missing tool ${name}`);
+      return found.handler;
+    };
+    return { app, tool };
+  };
+
+  it("creates notes and folders but never overwrites an existing note", async () => {
+    const { app, tool } = setup();
+    expect(await tool("vault_create_note")({ path: "Projects/Plan", content: "Plan" })).toBe("Created Projects/Plan.md");
+    expect(app.vault.createFolder).toHaveBeenCalledWith("Projects");
+    expect(app.vault.create).toHaveBeenCalledWith("Projects/Plan.md", "Plan");
+    app.vault.getAbstractFileByPath.mockReturnValue(new TFile("Projects/Plan.md"));
+    await expect(tool("vault_create_note")({ path: "Projects/Plan.md", content: "new" })).rejects.toThrow(/already exists/);
+    expect(app.vault.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["existing text", "existing text\nadded"],
+    ["existing text\n", "existing text\nadded"],
+    ["", "added"],
+  ])("appends with a single separating newline", async (initial, expected) => {
+    const { app, tool } = setup();
+    const file = new TFile("note.md");
+    app.vault.getAbstractFileByPath.mockReturnValue(file);
+    app.vault.process.mockImplementation(async (_file: TFile, callback: (text: string) => string) => callback(initial));
+    expect(await tool("vault_append_note")({ path: "note", content: "added" })).toBe("Appended to note.md");
+    await expect(app.vault.process.mock.results[0].value).resolves.toBe(expected);
+    expect(app.vault.create).not.toHaveBeenCalled();
+  });
+
+  it("creates a missing note when appending, and rejects external files", async () => {
+    const { app, tool } = setup();
+    expect(await tool("vault_append_note")({ path: "notes/new", content: "text" })).toBe("Created notes/new.md");
+    expect(app.vault.createFolder).toHaveBeenCalledWith("notes");
+    expect(app.vault.create).toHaveBeenCalledWith("notes/new.md", "text");
+    app.vault.getAbstractFileByPath.mockReturnValue(new TExternalFile("external.md"));
+    await expect(tool("vault_append_note")({ path: "external.md", content: "text" })).rejects.toThrow(/Only vault notes/);
+  });
+
+  it("reads and truncates notes, while rejecting missing notes", async () => {
+    const { app, tool } = setup();
+    const file = new TFile("note.md");
+    app.vault.getFileByPath.mockReturnValue(file);
+    app.vault.cachedRead.mockResolvedValue("x".repeat(60_005));
+    const result = await tool("vault_read_note")({ path: "note.md" });
+    expect(result).toBe(`${"x".repeat(60_000)}\n\n…[truncated 5 characters]`);
+    app.vault.getFileByPath.mockReturnValue(null);
+    await expect(tool("vault_read_note")({ path: "missing.md" })).rejects.toThrow(/No vault note/);
+  });
+
+  it("lists visible Markdown notes and folders only", async () => {
+    const { app, tool } = setup();
+    const root = new TFolder("");
+    root.children = [
+      new TFile("Note.md"), new TFile("image.png"), new TFile(".hidden.md"),
+      new TFolder("Projects"), new TFolder(".obsidian"), new TExternalFile("external.md"),
+    ];
+    app.vault.getRoot.mockReturnValue(root);
+    expect(await tool("vault_list")({})).toBe("Note.md\nProjects/");
+    await expect(tool("vault_list")({ folder: ".obsidian" })).rejects.toThrow(/off limits/);
+  });
+
+  it("validates tool arguments and search limits", async () => {
+    const { tool } = setup();
+    await expect(tool("vault_create_note")(null)).rejects.toThrow(/arguments must be an object/);
+    await expect(tool("vault_create_note")({ path: "note", content: 3 })).rejects.toThrow(/string for content/);
+    await expect(tool("vault_search")({ query: "", limit: 1 })).rejects.toThrow(/search query/);
+    await expect(tool("vault_search")({ query: "x", limit: 1.5 })).rejects.toThrow(/integer/);
   });
 });

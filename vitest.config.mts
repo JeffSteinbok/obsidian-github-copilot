@@ -7,6 +7,20 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["src/__mocks__/setup.ts"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/__mocks__/**"],
+      reporter: ["text", "json-summary"],
+      thresholds: {
+        statements: 64,
+        branches: 57,
+        functions: 63,
+        lines: 68,
+        "src/services/CopilotService.ts": { lines: 75, branches: 55 },
+        "src/tools/vaultTools.ts": { lines: 80, branches: 65 },
+      },
+    },
   },
   resolve: {
     alias: {
