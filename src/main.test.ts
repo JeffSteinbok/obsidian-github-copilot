@@ -30,7 +30,7 @@ it("migrates legacy executable overrides and removes them from synced settings",
   await plugin.onload();
   expect(app.loadLocalStorage).toHaveBeenCalledWith(key);
   expect(app.saveLocalStorage).toHaveBeenCalledWith(key, paths);
-  expect(plugin.saveData).toHaveBeenCalledWith({ model: "auto" });
+  expect(plugin.saveData).toHaveBeenCalledWith(expect.objectContaining({ model: "auto", settingsVersion: 1 }));
   expect(plugin.settings).toMatchObject({ ...paths, model: "auto" });
 });
 
@@ -40,7 +40,7 @@ it("prefers current device overrides, including a cleared path, over prior devic
   await plugin.onload();
   expect(app.loadLocalStorage).not.toHaveBeenCalledWith(previousKey);
   expect(app.saveLocalStorage).not.toHaveBeenCalled();
-  expect(plugin.saveData).toHaveBeenCalledWith({});
+  expect(plugin.saveData).toHaveBeenCalledWith(expect.objectContaining({ settingsVersion: 1 }));
   expect(plugin.settings).toMatchObject(local);
 });
 
@@ -66,5 +66,36 @@ it("migrates device paths saved by unreleased builds before using synced paths",
   expect(app.loadLocalStorage).toHaveBeenCalledWith(previousKey);
   expect(app.saveLocalStorage).toHaveBeenCalledWith(key, previous);
   expect(plugin.settings).toMatchObject(previous);
-  expect(plugin.saveData).toHaveBeenCalledWith({});
+  expect(plugin.saveData).toHaveBeenCalledWith(expect.objectContaining({ settingsVersion: 1 }));
+});
+
+it("validates synced fields and clamps the timeout without replacing valid values", async () => {
+  const { plugin } = setup({
+    model: "example", customInstructions: 42, logLevel: "verbose",
+    loadUserConfig: true, allowNoteEditsWithoutApproval: "true", connectTimeoutSeconds: 400,
+  });
+  await plugin.onload();
+  expect(plugin.settings).toMatchObject({
+    settingsVersion: 1, model: "example", customInstructions: "", logLevel: "info",
+    loadUserConfig: true, allowNoteEditsWithoutApproval: false, connectTimeoutSeconds: 120,
+  });
+});
+
+it("captures the selection and waits for startup before sending it", async () => {
+  const { plugin } = setup(null);
+  await plugin.onload();
+  vi.spyOn(plugin, "activateView").mockResolvedValue();
+  const startup = Promise.withResolvers<void>();
+  const connect = vi.spyOn(plugin.service, "connect").mockReturnValue(startup.promise);
+  const send = vi.spyOn(plugin.service, "send").mockResolvedValue(true);
+  const command = plugin.addCommand.mock.calls.find(([item]) => item.id === "ask-about-selection")![0];
+  const editor = { getSelection: vi.fn().mockReturnValue("First selection") };
+  const sending = command.editorCallback(editor);
+  await Promise.resolve();
+  expect(connect).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  editor.getSelection.mockReturnValue("A later selection");
+  startup.resolve();
+  await sending;
+  expect(send).toHaveBeenCalledWith("Explain this passage:\n\nFirst selection");
 });

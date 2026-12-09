@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App, FileSystemAdapter, TExternalFile, TFile, TFolder } from "obsidian";
@@ -34,6 +34,21 @@ describe("vault_edit_note", () => {
     expect(get()).toBe("one 2 three");
   });
 
+  it("requires the explicit full-replacement form when a passage covers the whole note", async () => {
+    const { edit, get } = setup("whole note");
+    await expect(edit.handler({ path: "a.md", find: "whole note", replace: "new" }))
+      .rejects.toThrow(/Full replacements require approval/);
+    expect(get()).toBe("whole note");
+    await expect(edit.handler({ path: "a.md", content: "new" })).resolves.toBe("Replaced content of a.md");
+  });
+
+  it("reports the 60,000-character limit on previous content", async () => {
+    const previous = "x".repeat(60_000);
+    const { edit } = setup(previous + "target");
+    await expect(edit.handler({ path: "a.md", find: "target", replace: "new" }))
+      .resolves.toBe(`Edited a.md\n\nPrevious content:\n${previous}\n\n…[truncated 6 characters]`);
+  });
+
   it("refuses ambiguous or missing matches without changing the note", async () => {
     const { edit, get } = setup("x x");
     await expect(edit.handler({ path: "a.md", find: "x", replace: "y" })).rejects.toThrow(/more than once/);
@@ -64,6 +79,51 @@ describe("vault_search", () => {
     expect(JSON.parse(result)).toEqual([
       expect.objectContaining({ path: "matching.md", snippet: expect.stringContaining("Alpha appears first") }),
     ]);
+  });
+
+  it("checks a shared folder once and only checks ranked candidates when metadata fills the result", async () => {
+    const app = new App();
+    const adapter = new FileSystemAdapter();
+    const path = vi.spyOn(adapter, "getFullPath");
+    app.vault.adapter = adapter;
+    app.vault.getMarkdownFiles.mockReturnValue([
+      new TFile("Notes/alpha-1.md"), new TFile("Notes/alpha-2.md"),
+      new TFile("Notes/alpha-3.md"), new TFile("Elsewhere/unrelated.md"),
+    ]);
+    const search = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_search")!;
+
+    expect(JSON.parse(await search.handler({ query: "alpha", limit: 2 }))).toEqual([
+      { path: "Notes/alpha-1.md", score: 3 }, { path: "Notes/alpha-2.md", score: 3 },
+    ]);
+    expect(path.mock.calls.flat()).toEqual(["Notes", "Notes/alpha-1.md", "Notes/alpha-2.md"]);
+    expect(app.vault.cachedRead).not.toHaveBeenCalled();
+
+    path.mockClear();
+    await search.handler({ query: "alpha", limit: 2 });
+    expect(path).toHaveBeenCalledWith("Notes");
+  });
+
+  it.skipIf(process.platform === "win32")("skips linked candidates before ranking or reading them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "gcv-search-test-"));
+    try {
+      await mkdir(join(root, "real"));
+      await writeFile(join(root, "real", "alpha.md"), "alpha body");
+      await symlink(join(root, "real"), join(root, "linked"));
+      const app = new App();
+      app.vault.adapter = new FileSystemAdapter(root);
+      app.vault.getMarkdownFiles.mockReturnValue([new TFile("linked/alpha.md"), new TFile("real/alpha.md")]);
+      app.vault.cachedRead.mockResolvedValue("alpha body");
+      const search = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_search")!;
+
+      expect(JSON.parse(await search.handler({ query: "alpha", limit: 1 }))).toEqual([{ path: "real/alpha.md", score: 3 }]);
+      expect(JSON.parse(await search.handler({ query: "body" }))).toEqual([
+        { path: "real/alpha.md", score: 1, snippet: "alpha body" },
+      ]);
+      expect(app.vault.cachedRead).toHaveBeenCalledOnce();
+      expect(app.vault.cachedRead).toHaveBeenCalledWith(expect.objectContaining({ path: "real/alpha.md" }));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("yields while scanning large vaults", async () => {
@@ -138,7 +198,7 @@ describe("vault tools", () => {
     const file = new TFile("note.md");
     app.vault.getAbstractFileByPath.mockReturnValue(file);
     app.vault.process.mockImplementation(async (_file: TFile, callback: (text: string) => string) => callback(initial));
-    expect(await tool("vault_append_note")({ path: "note", content: "added" })).toBe(`Appended to note.md\n\nPrevious content:\n${initial}`);
+    expect(await tool("vault_append_note")({ path: "note", content: "added" })).toBe("Appended to note.md");
     await expect(app.vault.process.mock.results[0].value).resolves.toBe(expected);
     expect(app.vault.create).not.toHaveBeenCalled();
   });

@@ -48,25 +48,26 @@ function notePath(app: App, value: unknown, addExtension = false): string {
 }
 
 // Vault APIs handle all content; stat only the native paths to reject linked directories and files.
-async function isUnlinked(app: App, relative: string): Promise<boolean> {
+async function isUnlinked(app: App, relative: string, folders?: Map<string, Promise<boolean>>): Promise<boolean> {
   if (relative === "/") return true;
   const adapter = app.vault.adapter;
   if (!(adapter instanceof FileSystemAdapter)) throw new Error("Vault tools require a local desktop vault.");
-  let entry = "";
-  for (const segment of relative.split("/")) {
-    entry = entry ? `${entry}/${segment}` : segment;
-    let stat;
-    try {
-      stat = await lstat(adapter.getFullPath(entry));
-    } catch (error) {
-      if (typeof error === "object" && error && "code" in error && error.code === "ENOENT") return true;
-      throw error;
+  const parent = relative.slice(0, Math.max(0, relative.lastIndexOf("/")));
+  if (parent) {
+    let check = folders?.get(parent);
+    if (!check) {
+      check = isUnlinked(app, parent, folders);
+      folders?.set(parent, check);
     }
-    if (stat.isSymbolicLink() || (!stat.isDirectory() && (!stat.isFile() || stat.nlink !== 1))) {
-      return false;
-    }
+    if (!await check) return false;
   }
-  return true;
+  try {
+    const stat = await lstat(adapter.getFullPath(relative));
+    return !stat.isSymbolicLink() && (stat.isDirectory() || (stat.isFile() && stat.nlink === 1));
+  } catch (error) {
+    if (typeof error === "object" && error && "code" in error && error.code === "ENOENT") return true;
+    throw error;
+  }
 }
 
 async function assertUnlinked(app: App, path: string): Promise<void> {
@@ -90,7 +91,7 @@ function truncate(text: string): string {
   return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n\n…[truncated ${text.length - MAX_READ_CHARS} characters]` : text;
 }
 
-export async function searchVault(app: App, query: string, limit = 20): Promise<Array<{ path: string; score: number; snippet?: string }>> {
+export async function searchVault(app: App, query: string, limit = 20, canInclude?: (path: string) => Promise<boolean>): Promise<Array<{ path: string; score: number; snippet?: string }>> {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const results: Array<{ path: string; score: number; snippet?: string }> = [];
@@ -117,8 +118,10 @@ export async function searchVault(app: App, query: string, limit = 20): Promise<
       const match = { path: file.path, score };
       const position = results.findIndex((result) =>
         result.score < score || (result.score === score && result.path.localeCompare(file.path) > 0));
+      if (position === -1 && results.length >= limit) continue;
+      if (canInclude && !await canInclude(file.path)) continue;
       if (position === -1) {
-        if (results.length < limit) results.push(match);
+        results.push(match);
       } else {
         results.splice(position, 0, match);
         if (results.length > limit) results.pop();
@@ -145,7 +148,7 @@ function isVisibleNote(app: App, file: TFile): boolean {
 }
 
 /** Full-text pass over note bodies for queries the metadata index can't answer. */
-async function contentSearch(app: App, query: string, limit: number, exclude: Set<string>) {
+async function contentSearch(app: App, query: string, limit: number, exclude: Set<string>, canRead: (path: string) => Promise<boolean>) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const hits: Array<{ path: string; score: number; snippet: string }> = [];
   const files = app.vault.getMarkdownFiles();
@@ -153,7 +156,7 @@ async function contentSearch(app: App, query: string, limit: number, exclude: Se
     if (index > 0 && index % SEARCH_YIELD_INTERVAL === 0) await yieldToEventLoop();
     if (hits.length >= limit) break;
     const file = files[index];
-    if (exclude.has(file.path) || !isVisibleNote(app, file) || !await isUnlinked(app, file.path)) continue;
+    if (exclude.has(file.path) || !isVisibleNote(app, file) || !await canRead(file.path)) continue;
     const text = await app.vault.cachedRead(file);
     const lowerText = text.toLowerCase();
     const idx = terms.length ? lowerText.indexOf(terms[0]) : -1;
@@ -184,11 +187,10 @@ export function createVaultTools(app: App) {
       if (!query || query.length > 512) throw new Error("Provide a search query between 1 and 512 characters.");
       if (args.limit !== undefined && !Number.isInteger(args.limit)) throw new Error("Limit must be an integer.");
       const limit = typeof args.limit === "number" ? Math.min(Math.max(args.limit, 1), 100) : 20;
-      const meta: Awaited<ReturnType<typeof searchVault>> = [];
-      for (const match of await searchVault(app, query, limit)) {
-        if (await isUnlinked(app, match.path)) meta.push(match);
-      }
-      const body = meta.length < limit ? await contentSearch(app, query, limit - meta.length, new Set(meta.map((m) => m.path))) : [];
+      const folders = new Map<string, Promise<boolean>>();
+      const canRead = (path: string) => isUnlinked(app, path, folders);
+      const meta = await searchVault(app, query, limit, canRead);
+      const body = meta.length < limit ? await contentSearch(app, query, limit - meta.length, new Set(meta.map((m) => m.path)), canRead) : [];
       const all = [...meta, ...body];
       return all.length ? JSON.stringify(all, null, 2) : `No notes match "${query}".`;
     },
@@ -271,7 +273,7 @@ export function createVaultTools(app: App) {
   const edit = defineTool("vault_edit_note", {
     title: "Edit note",
     description:
-      "Edit an existing note. Provide `find` and `replace` to change one exact passage, or only `content` to replace the whole note.",
+      "Edit an existing note. Provide `find` and `replace` to change one exact passage. Use only `content` for whole-note replacements, which require approval.",
     parameters: {
       type: "object",
       properties: {
@@ -290,6 +292,7 @@ export function createVaultTools(app: App) {
         if (!find || args.content !== undefined) throw new Error("Provide either a non-empty find and replace, or full content.");
         let previous = "";
         await app.vault.process(file, (text) => {
+          if (find === text) throw new Error("Use `content` to replace the entire note. Full replacements require approval.");
           previous = text;
           const position = text.indexOf(find);
           if (position < 0) throw new Error("`find` text not found.");
@@ -322,12 +325,9 @@ export function createVaultTools(app: App) {
       const existing = app.vault.getAbstractFileByPath(path);
       if (existing instanceof TExternalFile) throw new Error("Only vault notes can be edited.");
       if (existing instanceof TFile) {
-        let previous = "";
-        await app.vault.process(existing, (text) => {
-          previous = text;
-          return (text.endsWith("\n") || !text ? text : `${text}\n`) + content;
-        });
-        return `Appended to ${path}\n\nPrevious content:\n${truncate(previous)}`;
+        await app.vault.process(existing, (text) =>
+          (text.endsWith("\n") || !text ? text : `${text}\n`) + content);
+        return `Appended to ${path}`;
       }
       await ensureFolder(app, path);
       await app.vault.create(path, content);

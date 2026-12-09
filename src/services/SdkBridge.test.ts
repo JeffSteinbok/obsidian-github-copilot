@@ -51,6 +51,24 @@ describe("standalone SDK host", () => {
     }
   });
 
+  it("logs a throwing event handler and still accepts the following reply", async () => {
+    vi.stubGlobal("GCV_SDK_HOST", fixture);
+    const handlers = callbacks();
+    handlers.event.mockImplementationOnce(() => { throw new Error("Private event data"); });
+    const logger = new Logger(() => "off");
+    const log = vi.spyOn(logger, "log");
+    const bridge = new SdkBridge(process.execPath, process.env, handlers, logger);
+    try {
+      await bridge.call("send", "test-session", "first prompt");
+      await bridge.call("send", "test-session", "second prompt");
+      expect(handlers.event).toHaveBeenCalledTimes(2);
+      expect(handlers.failed).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("warn", "event.handler-failed", { code: undefined });
+    } finally {
+      await bridge.terminate();
+    }
+  });
+
   it("rejects startup on an early failure without exposing stderr", async () => {
     vi.stubGlobal("GCV_SDK_HOST", `process.stderr.write("Error: Cannot find module private fixture"); process.exitCode = 17;`);
     const handlers = callbacks();

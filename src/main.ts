@@ -3,7 +3,7 @@ import { COPILOT_ICON, registerIcons } from "./icons";
 import { CopilotService } from "./services/CopilotService";
 import { CopilotVaultSettingTab } from "./settings/SettingsTab";
 import { createChatStore, type ChatStore } from "./store/chatStore";
-import { DEFAULT_SETTINGS, VIEW_TYPE_COPILOT_VAULT, type CopilotVaultSettings } from "./types/settings";
+import { DEFAULT_SETTINGS, VIEW_TYPE_COPILOT_VAULT, migrateSettings, type CopilotVaultSettings } from "./types/settings";
 import { ChatView } from "./views/ChatView";
 
 function settingsRecord(value: unknown): Record<string, unknown> {
@@ -32,9 +32,9 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     const devicePaths: unknown = local ?? this.app.loadLocalStorage("github-copilot-vault-agent:executable-paths");
     const hasLegacyPaths = cliPath !== undefined || nodePath !== undefined;
     const paths = executablePaths(devicePaths ?? { cliPath, nodePath });
-    this.settings = { ...DEFAULT_SETTINGS, ...synced, ...paths };
+    this.settings = migrateSettings({ ...synced, ...paths });
     if (local == null) this.app.saveLocalStorage(this.pathsStorageKey, paths);
-    if (hasLegacyPaths) await this.saveData(synced);
+    if (hasLegacyPaths) await this.saveSettings();
     this.store = createChatStore({ model: this.settings.model });
     this.service = new CopilotService(this.app, this.store, () => this.settings, undefined, () => this.updateSettings({ model: "" }));
 
@@ -69,7 +69,8 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
         const selection = editor.getSelection();
         if (!selection.trim()) return;
         await this.activateView();
-        void this.service.send(`Explain this passage:\n\n${selection}`);
+        await this.service.connect();
+        await this.service.send(`Explain this passage:\n\n${selection}`);
       },
     });
     this.addSettingTab(new CopilotVaultSettingTab(this.app, this));
@@ -85,10 +86,12 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     if (cliPath !== undefined || nodePath !== undefined) {
       this.app.saveLocalStorage(this.pathsStorageKey, executablePaths(this.settings));
     }
-    if (Object.keys(syncedPatch).length) {
-      const { cliPath: _cliPath, nodePath: _nodePath, ...synced } = this.settings;
-      await this.saveData(synced);
-    }
+    if (Object.keys(syncedPatch).length) await this.saveSettings();
+  }
+
+  private async saveSettings(): Promise<void> {
+    const { cliPath: _cliPath, nodePath: _nodePath, ...synced } = this.settings;
+    await this.saveData(synced);
   }
 
   private get pathsStorageKey(): string {

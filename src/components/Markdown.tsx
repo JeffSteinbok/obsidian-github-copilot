@@ -6,24 +6,38 @@ function isElement(target: EventTarget | null): target is Element {
   return target !== null && "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
 }
 
-/** Renders markdown with Obsidian's own renderer so wikilinks, callouts and code blocks match the vault. */
+const STREAM_RENDER_INTERVAL_MS = 100;
+
+/** Renders sanitized assistant markdown and handles vault links. */
 export function Markdown({ content, streaming }: { content: string; streaming?: boolean }) {
   const { app } = usePlugin();
   const ref = useRef<HTMLDivElement>(null);
 
+  const cancelPending = useRef<(() => void) | undefined>(undefined);
+  const latest = useRef(content);
+  useEffect(() => () => {
+    cancelPending.current?.();
+    cancelPending.current = undefined;
+  }, []);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    latest.current = content;
     const render = () => {
-      el.replaceChildren(renderAssistantMarkdown(content, el.ownerDocument));
+      cancelPending.current = undefined;
+      el.replaceChildren(renderAssistantMarkdown(latest.current, el.ownerDocument));
     };
     if (!streaming) {
+      cancelPending.current?.();
       render();
       return;
     }
-    const renderWindow = el.ownerDocument.defaultView ?? window;
-    const frame = renderWindow.requestAnimationFrame(render);
-    return () => renderWindow.cancelAnimationFrame(frame);
+    if (!cancelPending.current) {
+      const renderWindow = el.ownerDocument.defaultView ?? window;
+      const timer = renderWindow.setTimeout(render, STREAM_RENDER_INTERVAL_MS);
+      cancelPending.current = () => renderWindow.clearTimeout(timer);
+    }
   }, [content, streaming]);
 
   useEffect(() => {

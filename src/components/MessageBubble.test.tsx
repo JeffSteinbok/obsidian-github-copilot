@@ -1,7 +1,8 @@
 import { App, Component, MarkdownRenderer } from "obsidian";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createChatStore, type ChatMessage } from "../store/chatStore";
+import { Markdown } from "./Markdown";
 import { MessageBubble } from "./MessageBubble";
 import { PluginContext, type PluginContextValue } from "./context";
 
@@ -94,4 +95,28 @@ it("strips raw HTML and renders remote images as links without loading them", ()
   expect(chart).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.getByRole("link", { name: "View image: Other" })).toHaveAttribute("href", "https://example.com/other.png");
   expect(screen.queryByRole("link", { name: "Bad link" })).toBeNull();
+});
+
+it("batches streaming markdown updates and renders final content immediately", () => {
+  vi.useFakeTimers();
+  try {
+    const context = { app: new App() } as unknown as PluginContextValue;
+    const markdown = (content: string, streaming: boolean) =>
+      <PluginContext.Provider value={context}><Markdown content={content} streaming={streaming} /></PluginContext.Provider>;
+    const { rerender, unmount } = render(markdown("First", true));
+    act(() => vi.advanceTimersByTime(60));
+    rerender(markdown("Latest stream", true));
+    expect(screen.queryByText("Latest stream")).toBeNull();
+    act(() => vi.advanceTimersByTime(40));
+    expect(screen.getByText("Latest stream")).toBeInTheDocument();
+    rerender(markdown("Pending", true));
+    rerender(markdown("Final **answer**", false));
+    expect(screen.getByText("answer")).toBeInTheDocument();
+    expect(vi.getTimerCount()).toBe(0);
+    rerender(markdown("Unmounted", true));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -173,8 +173,8 @@ it("switches models in an open session and marks failures for a later reopen", a
   await service.connect();
   await service.send("First");
   bridge.callbacks!.event("session-1", { type: "session.idle" });
-  await service.setModel("fusion:high");
-  expect(bridge.call).toHaveBeenCalledWith("model", "session-1", "auto", "high");
+  await service.setModel("first-model");
+  expect(bridge.call).toHaveBeenCalledWith("model", "session-1", "first-model", undefined);
   bridge.call.mockImplementation(async (method: string) => {
     if (method === "model") throw new Error("Model unavailable");
     if (method === "open") return "session-1";
@@ -396,5 +396,49 @@ it("reports fresh context after a classified resume failure and retries without 
     expect.objectContaining({ content: "First" }),
   ]);
   expect(store.getState().messages.filter(({ content }) => content.includes("A new conversation started"))).toHaveLength(1);
+  await service.dispose();
+});
+
+it("resumes a stale session even when its close fails", async () => {
+  const { service, log } = make();
+  await service.connect();
+  await service.send("First");
+  bridge.callbacks!.event("session-1", { type: "session.idle" });
+  service.markSessionStale();
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "close") throw new Error("Could not detach");
+    if (method === "open") return "resumed";
+  });
+  await service.send("Second");
+  expect(log).toHaveBeenCalledWith("warn", "session.close-failed", { code: undefined });
+  expect(bridge.call).toHaveBeenCalledWith("open", expect.any(Object), expect.any(Array), "session-1");
+  expect(bridge.call).toHaveBeenCalledWith("send", "resumed", "Second");
+  await service.dispose();
+});
+
+it("reopens with the latest model when the selection changes during open", async () => {
+  const { service, settings } = make();
+  await service.connect();
+  const initialOpen = Promise.withResolvers<string>();
+  bridge.call.mockImplementation(async (method: string, ...args: unknown[]) => {
+    if (method === "open") return args[2] ? "latest" : initialOpen.promise;
+  });
+  const turn = service.send("First");
+  await vi.waitFor(() => expect(bridge.call).toHaveBeenCalledWith("open", expect.any(Object), expect.any(Array)));
+  settings.model = "fusion:high";
+  await service.setModel(settings.model);
+  initialOpen.resolve("old");
+  await turn;
+  expect(bridge.call).toHaveBeenCalledWith("close", "old");
+  expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({ model: "auto", fusionTier: "high" }), expect.any(Array), "old");
+  expect(bridge.call).toHaveBeenCalledWith("send", "latest", "First");
+  expect(bridge.call).not.toHaveBeenCalledWith("send", "old", expect.anything());
+
+  bridge.callbacks!.event("latest", { type: "session.idle" });
+  settings.model = "example";
+  await service.setModel(settings.model);
+  await service.send("Second");
+  expect(bridge.call).not.toHaveBeenCalledWith("model", expect.anything(), expect.anything(), expect.anything());
+  expect(bridge.call).toHaveBeenCalledWith("open", expect.objectContaining({ model: "example" }), expect.any(Array), "latest");
   await service.dispose();
 });

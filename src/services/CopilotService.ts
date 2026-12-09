@@ -195,39 +195,49 @@ export class CopilotService {
     if (this.session && !this.sessionRefresh) return this.session;
     if (this.sessionPromise) return this.sessionPromise;
 
-    const previous = this.session;
     const opening = (async () => {
-      const options = this.sessionOptions();
       const tools = createVaultTools(this.app).map(({ name, description, parameters, skipPermission, title }) =>
         ({ name, description, parameters, skipPermission, title }));
-      let session: string | undefined;
-      if (previous && this.sessionRefresh) {
-        await withTimeout(client.call("close", previous), this.timeoutMs, "Closing the old session");
+      do {
+        const previous = this.session;
+        const refresh = this.sessionRefresh;
         this.session = undefined;
-        if (this.sessionRefresh === "resume") {
+        this.sessionRefresh = undefined;
+        const model = this.getSettings().model;
+        const options = this.sessionOptions();
+        let session: string | undefined;
+        if (previous && refresh) {
           try {
-            session = await withTimeout(client.call("open", options, tools, previous), this.timeoutMs, "Reopening the chat");
+            await withTimeout(client.call("close", previous), this.timeoutMs, "Closing the old session");
           } catch (error) {
-            this.contextReset ??= "resume-failed";
-            if (error instanceof TimeoutError || client !== this.client || this.classifyTurn(error).kind !== "unknown") throw error;
-            this.logger.log("warn", "session.resume-failed", { code: errorCode(error) });
+            if (error instanceof TimeoutError || client !== this.client) throw error;
+            this.logger.log("warn", "session.close-failed", { code: errorCode(error) });
+          }
+          if (refresh === "resume") {
+            try {
+              session = await withTimeout(client.call("open", options, tools, previous), this.timeoutMs, "Reopening the chat");
+            } catch (error) {
+              this.contextReset ??= "resume-failed";
+              if (error instanceof TimeoutError || client !== this.client || this.classifyTurn(error).kind !== "unknown") throw error;
+              this.logger.log("warn", "session.resume-failed", { code: errorCode(error) });
+            }
           }
         }
-      }
-      if (!session) {
-        this.sessionApprovals.clear();
-        session = await withTimeout(client.call("open", options, tools), this.timeoutMs, "Opening a Copilot session");
-      }
-      if (this.client !== client) throw new Error("Copilot disconnected while opening a session.");
+        if (!session) {
+          this.sessionApprovals.clear();
+          session = await withTimeout(client.call("open", options, tools), this.timeoutMs, "Opening a Copilot session");
+        }
+        if (this.client !== client) throw new Error("Copilot disconnected while opening a session.");
+        this.session = session;
+        if (this.getSettings().model !== model) this.sessionRefresh ??= "resume";
+      } while (this.sessionRefresh && !this.newChatPromise);
       if (this.contextReset) {
         const reason = this.contextReset === "resume-failed"
           ? "Copilot could not resume the previous session." : "The previous model is unavailable.";
         chatActions.addMessage(this.store, { role: "notice", content: `${reason} A new conversation started with fresh context.` });
         this.contextReset = undefined;
       }
-      this.session = session;
-      this.sessionRefresh = undefined;
-      return session;
+      return this.session;
     })().finally(() => {
       if (this.sessionPromise === opening) this.sessionPromise = undefined;
     });
@@ -423,15 +433,16 @@ export class CopilotService {
     }
   }
 
-  /** Apply a model/Fusion selection. Live sessions switch in place. */
+  /** Apply a model selection. Fusion changes and in-flight turns defer the switch to a reopen. */
   async setModel(value: string): Promise<void> {
+    const { model, busy } = this.store.getState();
     this.invalidModel = undefined;
     this.store.setState({ model: value });
     const session = this.session;
     if (!session) return;
     const choice = toSessionChoice(value);
     try {
-      if (!choice.model) {
+      if (!choice.model || busy || toSessionChoice(model).fusionTier !== choice.fusionTier) {
         this.sessionRefresh ??= "resume";
       } else {
         await this.client?.call("model", session, choice.model, choice.fusionTier);
