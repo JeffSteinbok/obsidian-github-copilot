@@ -29,3 +29,24 @@ jobs:
       - run: npm run typecheck:test
       - run: npm run test:coverage
       - run: npm run build
+
+  cli-handshake:
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^24.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Install the CLI pinned by the SDK
+        run: |
+          version=$(node scripts/check-cli-handshake.mjs --pinned-version)
+          npm install --prefix "$RUNNER_TEMP/copilot" --no-save "@github/copilot@$version"
+      - name: Check the signed-out headless handshake
+        run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js"

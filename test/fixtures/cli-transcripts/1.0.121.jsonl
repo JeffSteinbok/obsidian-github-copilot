@@ -1,0 +1,8 @@
+{"direction":"sdk-to-cli","method":"connect","id":0,"params":"[redacted]"}
+{"direction":"cli-to-sdk","method":"connect","id":0,"result":{"protocolVersion":4}}
+{"direction":"sdk-to-cli","method":"status.get","id":1,"params":"[redacted]"}
+{"direction":"sdk-to-cli","method":"auth.getStatus","id":2,"params":"[redacted]"}
+{"direction":"cli-to-sdk","method":"status.get","id":1,"result":{"version":"1.0.121","protocolVersion":4}}
+{"direction":"cli-to-sdk","method":"auth.getStatus","id":2,"result":{"isAuthenticated":false}}
+{"direction":"sdk-to-cli","method":"runtime.shutdown","id":3,"params":"[redacted]"}
+{"direction":"cli-to-sdk","method":"runtime.shutdown","id":3,"result":{}}
