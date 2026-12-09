@@ -5,7 +5,7 @@ interface Props {
   busy: boolean;
   disabled?: boolean;
   placeholder: string;
-  onSend: (text: string) => void;
+  onSend: (text: string) => Promise<boolean>;
   onStop: () => void;
   footer?: React.ReactNode;
   /** Set to pre-fill the input (e.g. from a suggestion); cleared after use. */
@@ -14,6 +14,7 @@ interface Props {
 
 export function ChatInput({ busy, disabled, placeholder, onSend, onStop, footer, draft }: Props) {
   const [text, setText] = useState("");
+  const submitting = useRef(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -30,16 +31,20 @@ export function ChatInput({ busy, disabled, placeholder, onSend, onStop, footer,
     el.setCssProps({ "--gcv-composer-height": `${Math.min(el.scrollHeight, 240)}px` });
   }, [text]);
 
-  const submit = () => {
-    if (!text.trim() || busy || disabled) return;
-    onSend(text);
-    setText("");
+  const submit = async () => {
+    if (!text.trim() || busy || disabled || submitting.current) return;
+    submitting.current = true;
+    try {
+      if (await onSend(text)) setText((current) => current === text ? "" : current);
+    } finally {
+      submitting.current = false;
+    }
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      submit();
+      void submit();
     }
   };
 
@@ -63,7 +68,7 @@ export function ChatInput({ busy, disabled, placeholder, onSend, onStop, footer,
             <Icon name="square" />
           </button>
         ) : (
-          <button className="gcv-send" onClick={submit} disabled={!text.trim() || disabled} aria-label="Send">
+          <button className="gcv-send" onClick={() => void submit()} disabled={!text.trim() || disabled} aria-label="Send">
             <Icon name="arrow-up" />
           </button>
         )}

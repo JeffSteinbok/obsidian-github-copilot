@@ -48,6 +48,7 @@ export interface ChatState {
   model: string;
   messages: ChatMessage[];
   busy: boolean;
+  retryMessageId?: string;
   permission?: PermissionPrompt;
 }
 

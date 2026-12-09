@@ -27,7 +27,7 @@ exports.CopilotClient = class {
       setModel: async (_model, options) => { if (options?.fusionTier === "max") throw Error("tier unavailable"); },
       disconnect: async () => {},
       abort: async () => {},
-      sendAndWait: async () => {
+      send: async () => {
         const approval = await config.permissions.onRequest({kind:"write", fileName:"note.md"});
         const result = await config.tools.definitions[0].handler({path:"note.md"});
         config.events.onEvent({type:"assistant.message",data:{content:approval.kind + ":" + result}});
@@ -123,7 +123,7 @@ it("relays actual SDK-host session, permission, tool, and event messages", async
   expect(await host.call("connect", { cliPath: "fixture" })).toMatchObject({ version: "fixture", authenticated: true });
   const session = await host.call("open", {}, [{ name: "vault_read_note", description: "Read note", parameters: {} }]);
   expect(session).toBe("session-1");
-  await host.call("send", session, "hello", 1);
+  await host.call("send", session, "hello");
   await vi.waitFor(() => expect(host.events).toHaveLength(1));
   expect(host.callbacks).toEqual([
     expect.objectContaining({ method: "permission", args: [{ kind: "write", fileName: "note.md" }] }),

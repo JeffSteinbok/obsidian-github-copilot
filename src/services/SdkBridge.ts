@@ -16,7 +16,6 @@ interface Callbacks {
   tool(name: string, args: unknown): Promise<unknown>;
   event(sessionId: string, event: SessionEvent): void;
   failed(error: Error): void;
-  turnEnded?(message: Extract<ToRenderer, { kind: "turn-end" }>): void;
   disconnected?(): void;
 }
 
@@ -158,8 +157,6 @@ export class SdkBridge {
     if (this.closed) return;
     if (message.kind === "event") {
       this.callbacks.event(message.sessionId, message.event);
-    } else if (message.kind === "turn-end") {
-      this.callbacks.turnEnded?.(message);
     } else if (message.kind === "disconnected") {
       this.callbacks.disconnected?.();
     } else if (message.kind === "reply") {

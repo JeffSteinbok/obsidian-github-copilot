@@ -153,7 +153,6 @@ function identify(info: SerializedSdkError, message: string, transport: boolean)
   if (transport || /"kind"\s*:\s*"network"|\b(?:ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EAI_AGAIN)\b/.test(message)) return "network";
   if (/\b(?:Not authenticated|Bad credentials|not signed in)\b|\(401\)/i.test(message)) return "not-signed-in";
   if (/^Timeout waiting for CLI server/i.test(message)) return "timeout";
-  if (/^Timeout after \d+ms waiting for (?:response completion|session\.idle)/i.test(message)) return "network";
   return info.phase === "handshake" || info.phase === "spawn" ? "cli-start-failed" : "unknown";
 }
 

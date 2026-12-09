@@ -40,7 +40,7 @@ describe("standalone SDK host", () => {
     const bridge = new SdkBridge(process.execPath, process.env, handlers, new Logger(() => "off"));
     try {
       expect(await bridge.call("connect", launch)).toMatchObject({ version: "test", authenticated: true });
-      await bridge.call("send", "test-session", "test prompt", 1);
+      await bridge.call("send", "test-session", "test prompt");
       expect(handlers.tool).toHaveBeenCalledWith("vault_read_note", { path: "Example.md" });
       expect(handlers.event).toHaveBeenCalledWith("test-session", {
         type: "assistant.message", data: { content: "mock vault result" },

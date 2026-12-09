@@ -92,6 +92,7 @@ it.each([
   await service.send("Hello");
   await vi.waitFor(() => expect(store.getState().busy).toBe(false));
   expect((await entries()).filter(({ event }) => event === "session.create")).toHaveLength(1);
+  expect((await entries()).some(({ event }) => event === "session.sendAndWait")).toBe(false);
 });
 
 it.each([
@@ -117,7 +118,10 @@ it.each([
   await service.reconnect();
   await service.send("Next");
   await vi.waitFor(() => expect(store.getState().busy).toBe(false));
-  expect(store.getState().messages.at(-1)?.content).toBe("Complete answer.");
+  expect(store.getState().messages.findLast(({ role }) => role === "assistant")?.content).toBe("Complete answer.");
+  if (mode === "model") {
+    expect(store.getState().messages.some(({ content }) => content.includes("A new conversation started"))).toBe(true);
+  }
   expect((await entries()).filter(({ event }) => event === "session.create")).toHaveLength(2);
 });
 
@@ -160,19 +164,17 @@ it("clears a stale saved model and retries using the default", async () => {
 
 it("preserves the structured RPC rejection with sensitive fields removed", async () => {
   const { settings } = await create("send-reject");
-  const turnEnded = vi.fn();
   const bridge = new SdkBridge(process.execPath, process.env, {
-    failed: vi.fn(), permission: vi.fn(), tool: vi.fn(), event: vi.fn(), turnEnded,
+    failed: vi.fn(), permission: vi.fn(), tool: vi.fn(), event: vi.fn(),
   }, new Logger(() => "off"));
   try {
     await bridge.call("connect", { cliPath: settings.cliPath });
     const session = await bridge.call("open", {}, []);
-    await bridge.call("send", session, "Hello", 12);
-    await vi.waitFor(() => expect(turnEnded).toHaveBeenCalledOnce());
-    expect(turnEnded.mock.calls[0][0]).toMatchObject({
-      turnId: 12, info: { phase: "send", rpcCode: -32603, data: { errorCode: "no_account", remediation: "sign_in", statusCode: 401 } },
+    const result = await bridge.call("send", session, "Hello").catch((error: unknown) => error);
+    expect(result).toMatchObject({
+      info: { phase: "send", rpcCode: -32603, data: { errorCode: "no_account", remediation: "sign_in", statusCode: 401 } },
     });
-    expect(JSON.stringify(turnEnded.mock.calls[0][0].info)).not.toMatch(/private|stack|providerCallId|message/);
+    expect(JSON.stringify(result)).not.toMatch(/private|stack|providerCallId|message/);
   } finally {
     await bridge.terminate();
   }

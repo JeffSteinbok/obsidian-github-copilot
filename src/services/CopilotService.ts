@@ -7,7 +7,7 @@ import { buildChildEnvironment, resolveCliPath, resolveNodePath } from "./cliPat
 import { buildModelOptions, toSessionChoice } from "./models";
 import { SdkBridge } from "./SdkBridge";
 import { errorCode, Logger } from "./logger";
-import { classifyError, failure, pathFailure, safeVersion, SdkFailure, serializeError, type CopilotError } from "./errors";
+import { classifyError, failure, pathFailure, safeVersion, serializeError, type CopilotError } from "./errors";
 import type { SdkSessionOptions } from "./sdkProtocol";
 
 type Decision = "once" | "session" | "deny";
@@ -44,12 +44,14 @@ export class CopilotService {
   private client?: SdkBridge;
   private session?: string;
   private sessionPromise?: Promise<string>;
+  private contextReset?: "resume-failed" | "model-unavailable";
   private sessionRefresh?: "resume" | "fresh";
   private connectPromise?: Promise<void>;
   private reconnectPromise?: Promise<void>;
   private newChatPromise?: Promise<void>;
   private turnId = 0;
   private acceptingEvents = false;
+  private releaseSend?: () => void;
   private stallTimer?: number;
   private lastFailureKind?: "api" | "transport";
   private lastPrompt?: { text: string; notePath?: string };
@@ -126,16 +128,6 @@ export class CopilotService {
         this.loseConnection(client, error);
       },
       disconnected: () => this.loseConnection(client, failure("cli-exited")),
-      turnEnded: ({ sessionId, turnId, error, info }) => {
-        if (this.client !== client || this.session !== sessionId || this.turnId !== turnId || !this.acceptingEvents) return;
-        if (error === undefined) {
-          this.endTurn();
-          return;
-        }
-        const cause = new SdkFailure(error, info ?? {});
-        if (info?.connection) this.loseConnection(client, cause);
-        else this.failTurn(this.classifyTurn(cause));
-      },
     }, this.logger);
     this.client = client;
     try {
@@ -216,16 +208,23 @@ export class CopilotService {
           try {
             session = await withTimeout(client.call("open", options, tools, previous), this.timeoutMs, "Reopening the chat");
           } catch (error) {
+            this.contextReset ??= "resume-failed";
             if (error instanceof TimeoutError || client !== this.client || this.classifyTurn(error).kind !== "unknown") throw error;
             this.logger.log("warn", "session.resume-failed", { code: errorCode(error) });
-            chatActions.addMessage(this.store, { role: "notice", content: "Could not resume the previous session. Copilot will start with fresh context." });
           }
-        } else {
-          this.sessionApprovals.clear();
         }
       }
-      session ??= await withTimeout(client.call("open", options, tools), this.timeoutMs, "Opening a Copilot session");
+      if (!session) {
+        this.sessionApprovals.clear();
+        session = await withTimeout(client.call("open", options, tools), this.timeoutMs, "Opening a Copilot session");
+      }
       if (this.client !== client) throw new Error("Copilot disconnected while opening a session.");
+      if (this.contextReset) {
+        const reason = this.contextReset === "resume-failed"
+          ? "Copilot could not resume the previous session." : "The previous model is unavailable.";
+        chatActions.addMessage(this.store, { role: "notice", content: `${reason} A new conversation started with fresh context.` });
+        this.contextReset = undefined;
+      }
       this.session = session;
       this.sessionRefresh = undefined;
       return session;
@@ -236,27 +235,26 @@ export class CopilotService {
     return opening;
   }
 
-  send(prompt: string, opts: { includeActiveNote?: boolean } = {}): Promise<void> {
+  send(prompt: string, opts: { includeActiveNote?: boolean } = {}): Promise<boolean> {
     const notePath = opts.includeActiveNote ? this.app.workspace.getActiveFile()?.path : undefined;
     return this.sendTurn(prompt.trim(), notePath);
   }
 
-  private async sendTurn(text: string, notePath?: string): Promise<void> {
+  private async sendTurn(text: string, notePath?: string, retry = false): Promise<boolean> {
     const { busy } = this.store.getState();
-    if (!text || busy || this.newChatPromise || this.disposed) return;
+    if (!text || busy || this.newChatPromise || this.disposed) return false;
     if (this.store.getState().connectionError?.kind === "cli-exited") {
-      this.lastPrompt = { text, notePath };
       await this.reconnect();
-      if (this.store.getState().connection !== "ready") return;
+      if (this.store.getState().connection !== "ready") return false;
     }
     const { connection, busy: alreadySending } = this.store.getState();
-    if (alreadySending || this.disposed || this.newChatPromise) return;
+    if (alreadySending || this.disposed || this.newChatPromise) return false;
     if (connection !== "ready") {
       chatActions.addMessage(this.store, { role: "notice", content: "Wait for the Copilot CLI to connect before sending a message." });
-      return;
+      return false;
     }
-    chatActions.addMessage(this.store, { role: "user", content: text });
-    this.store.setState({ busy: true });
+    if (!retry) chatActions.addMessage(this.store, { role: "user", content: text });
+    this.store.setState({ busy: true, retryMessageId: undefined });
     this.segments.clear();
     this.lastFailureKind = undefined;
     this.lastPrompt = { text, notePath };
@@ -267,15 +265,17 @@ export class CopilotService {
     try {
       chatActions.updateMessage(this.store, chatActions.currentAssistant(this.store).id, () => ({ status: "Connecting…" }));
       const session = await this.getSession();
-      if (turn !== this.turnId) return;
+      if (turn !== this.turnId) return true;
       chatActions.updateMessage(this.store, chatActions.currentAssistant(this.store).id, () => ({ status: "Thinking…" }));
       if (!this.client) throw new Error("Copilot disconnected before sending.");
       this.acceptingEvents = true;
       this.refreshWatchdog();
-      await withTimeout(this.client.call("send", session, full, turn), this.timeoutMs, "Sending the message");
+      // Some runtimes can emit work or request approval before acknowledging submission.
+      const ended = new Promise<void>((resolve) => { this.releaseSend = resolve; });
+      await Promise.race([this.client.call("send", session, full), ended]);
     } catch (err) {
-      if (turn !== this.turnId) return;
-      if (!this.store.getState().busy) return;
+      if (turn !== this.turnId) return true;
+      if (!this.store.getState().busy) return true;
       if (this.client && serializeError(err).info.connection) {
         this.loseConnection(this.client, err);
       } else {
@@ -283,10 +283,14 @@ export class CopilotService {
         if (err instanceof TimeoutError) await this.reconnect();
       }
     }
+    return true;
   }
 
-  async retry(): Promise<void> {
-    if (this.lastPrompt) await this.sendTurn(this.lastPrompt.text, this.lastPrompt.notePath);
+  async retry(messageId?: string): Promise<void> {
+    const retryId = this.store.getState().retryMessageId;
+    if (retryId && (!messageId || retryId === messageId) && this.lastPrompt) {
+      await this.sendTurn(this.lastPrompt.text, this.lastPrompt.notePath, true);
+    }
   }
 
   private classifyTurn(error: unknown): CopilotError {
@@ -319,6 +323,7 @@ export class CopilotService {
 
   private failTurn(error: CopilotError): void {
     this.logFailure(error);
+    const mayRetry = this.store.getState().busy && error.actions.includes("retry");
     this.endTurn(error);
     this.markSessionStale();
     if (["not-signed-in", "no-access", "cli-exited", "host-exited"].includes(error.kind)) {
@@ -326,7 +331,10 @@ export class CopilotService {
     }
     if (error.kind === "model-unavailable") {
       // Resuming a session can restore its removed model even when no model override is passed.
-      if (this.session) this.sessionRefresh = "fresh";
+      if (this.session) {
+        this.sessionRefresh = "fresh";
+        this.contextReset = "model-unavailable";
+      }
       this.invalidModel = this.getSettings().model;
       this.store.setState({ model: "" });
       void this.saveDefaultModel?.().catch(() => {
@@ -335,7 +343,8 @@ export class CopilotService {
         chatActions.addMessage(this.store, { role: "notice", content: "Could not save the default model. Check Settings.", error });
       });
     }
-    chatActions.addMessage(this.store, { role: "error", content: error.message, error });
+    const message = chatActions.addMessage(this.store, { role: "error", content: error.message, error });
+    if (mayRetry) this.store.setState({ retryMessageId: message.id });
   }
 
   private refreshWatchdog(): void {
@@ -402,7 +411,8 @@ export class CopilotService {
     this.sessionRefresh = undefined;
     this.sessionApprovals.clear();
     this.lastPrompt = undefined;
-    this.store.setState({ messages: [] });
+    this.contextReset = undefined;
+    this.store.setState({ messages: [], retryMessageId: undefined });
     if (old && this.client) {
       try {
         await withTimeout(this.client.call("close", old), 5000, "Closing the chat");
@@ -524,9 +534,9 @@ export class CopilotService {
 
   /** Map SDK session events onto the chat store. Exposed for tests. */
   onEvent(event: SessionEvent): void {
+    this.refreshWatchdog();
     const fusion: unknown = event.data && "fusion" in event.data ? event.data.fusion : undefined;
     if (fusion && typeof fusion === "object" && "conversationScope" in fusion && fusion.conversationScope === "review") return;
-    this.refreshWatchdog();
     const msgId = () => chatActions.currentAssistant(this.store).id;
 
     switch (event.type) {
@@ -615,6 +625,8 @@ export class CopilotService {
   }
 
   private endTurn(error?: CopilotError): void {
+    this.releaseSend?.();
+    this.releaseSend = undefined;
     this.acceptingEvents = false;
     this.clearWatchdog();
     this.clearPermissions();

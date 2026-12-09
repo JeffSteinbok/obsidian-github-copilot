@@ -13,7 +13,7 @@ function setup() {
   const app = new App();
   app.workspace.getActiveFile.mockReturnValue(new TFile("notes/Today.md"));
   const store = createChatStore({ connection: "ready", models: [{ value: "auto", label: "Auto", group: "auto" }] });
-  const service = { send: vi.fn(), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
+  const service = { send: vi.fn().mockResolvedValue(true), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
   const context = {
     app, store, service, pluginVersion: "0.1.1", component: new Component(), settings: () => DEFAULT_SETTINGS,
     updateSettings: vi.fn(async () => {}), openSettings: vi.fn(),
@@ -89,10 +89,13 @@ it("opens the model picker from a rate limit and retries the last prompt on requ
   const user = userEvent.setup();
   const { store, service } = setup();
   const error = classifyError(failure("rate-limited"), "turn");
-  store.setState({ messages: [{ id: "e", role: "error", content: error.message, toolCalls: [], error }] });
+  store.setState({ retryMessageId: "e", messages: [
+    { id: "old", role: "error", content: "Older failure", toolCalls: [], error },
+    { id: "e", role: "error", content: error.message, toolCalls: [], error },
+  ] });
   await user.click(await screen.findByRole("button", { name: "Retry" }));
-  expect(service.retry).toHaveBeenCalledOnce();
-  await user.click(screen.getByRole("button", { name: "Switch model" }));
+  expect(service.retry).toHaveBeenCalledExactlyOnceWith("e");
+  await user.click(screen.getAllByRole("button", { name: "Switch model" })[1]);
   expect(screen.getByRole("listbox")).toBeVisible();
 });
 
@@ -107,4 +110,25 @@ it("copies only approved diagnostics from an error row", async () => {
   await user.click(screen.getByRole("button", { name: "Copy diagnostics" }));
   expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("error-kind: quota-exhausted"));
   expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("Copilot CLI 1.2.3, Node.js 24.1.0"));
+});
+
+it("keeps the draft in the composer when automatic reconnect fails", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  store.setState({ connection: "error", connectionError: classifyError(failure("cli-exited"), "connection") });
+  service.send.mockImplementationOnce(async () => {
+    store.setState({ connection: "starting", connectionError: undefined });
+    await Promise.resolve();
+    store.setState({ connection: "error", connectionError: classifyError(failure("network"), "connection") });
+    return false;
+  });
+  const input = screen.getByRole("textbox");
+  await user.type(input, "Keep my draft{Enter}");
+  expect(service.send).toHaveBeenCalledOnce();
+  expect(input).toBeDisabled();
+  expect(input).toHaveValue("Keep my draft");
+  store.setState({ connection: "ready", connectionError: undefined });
+  await user.click(await screen.findByRole("button", { name: "Send" }));
+  expect(service.send).toHaveBeenLastCalledWith("Keep my draft", { includeActiveNote: true });
+  expect(input).toHaveValue("");
 });

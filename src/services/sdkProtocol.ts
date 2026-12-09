@@ -13,7 +13,7 @@ export interface SdkLaunch {
 export interface SdkCommands {
   connect: [[SdkLaunch], { version: string; authenticated: boolean; login?: string; catalog: RawCatalog }];
   open: [[SdkSessionOptions, ToolDefinition[], string?], string];
-  send: [[string, string, number], void];
+  send: [[string, string], void];
   abort: [[string], void];
   close: [[string], void];
   model: [[string, string, SdkSessionOptions["fusionTier"]], void];
@@ -33,7 +33,6 @@ export type Call<Methods> = {
 export type Reply = { kind: "reply"; id: number } & ({ value: unknown } | { error: string; info?: SerializedSdkError });
 export type ToHost = Call<SdkCommands> | Reply;
 export type ToRenderer = Call<SdkCallbacks> | Reply | { kind: "ready"; nodeVersion: string } |
-  { kind: "turn-end"; sessionId: string; turnId: number; error?: string; info?: SerializedSdkError } |
   { kind: "disconnected" } |
   { kind: "event"; sessionId: string; event: SessionEvent };
 

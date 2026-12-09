@@ -4,7 +4,6 @@ import { DEFAULT_SETTINGS } from "../types/settings";
 import { CopilotService } from "./CopilotService";
 import { resolveCliPath, resolveNodePath } from "./cliPath";
 import { failure } from "./errors";
-import type { ToRenderer } from "./sdkProtocol";
 import { Logger } from "./logger";
 
 const bridge = vi.hoisted(() => ({
@@ -14,7 +13,6 @@ const bridge = vi.hoisted(() => ({
     event(sessionId: string, event: unknown): void;
     failed(error: Error): void;
     disconnected(): void;
-    turnEnded(message: Extract<ToRenderer, { kind: "turn-end" }>): void;
     permission(request: unknown): Promise<unknown>;
     tool(name: string, args: unknown): Promise<unknown>;
   },
@@ -71,7 +69,7 @@ it("connects once, opens a session lazily, and reuses it across turns", async ()
     workingDirectory: "/vault",
     systemMessage: expect.objectContaining({ content: expect.stringContaining("Use concise notes.") }),
   }), expect.any(Array));
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", expect.stringContaining("Notes/Today.md"), expect.any(Number));
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", expect.stringContaining("Notes/Today.md"));
   bridge.callbacks!.event("session-1", { type: "assistant.message", data: { messageId: "a", content: "Summary" } });
   bridge.callbacks!.event("session-1", { type: "session.idle" });
   expect(store.getState().messages).toEqual([
@@ -96,7 +94,7 @@ it("reopens a stale session and falls back to fresh context if resume fails", as
   await service.send("Second");
   expect(bridge.call).toHaveBeenCalledWith("close", "session-1");
   expect(bridge.call).toHaveBeenCalledWith("open", expect.any(Object), expect.any(Array), "session-1");
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-2", "Second", expect.any(Number));
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-2", "Second");
   expect(store.getState().messages).toContainEqual(expect.objectContaining({ role: "notice", content: expect.stringContaining("fresh context") }));
   await service.dispose();
 });
@@ -222,7 +220,7 @@ it("shows network retry progress and logs the terminal failure once, with no raw
   const { store, service, log } = make();
   await service.connect();
   await service.send("First");
-  const [method, sessionId, , turnId] = bridge.call.mock.lastCall!;
+  const [method, sessionId] = bridge.call.mock.lastCall!;
   expect(method).toBe("send");
   const callbacks = bridge.callbacks!;
   callbacks.event(sessionId, { type: "session.info", data: { infoType: "model_retry" } });
@@ -230,7 +228,6 @@ it("shows network retry progress and logs the terminal failure once, with no raw
   callbacks.event(sessionId, { type: "assistant.message_delta", data: { deltaContent: "Partial" } });
   callbacks.event(sessionId, { type: "model.call_failure", data: { failureKind: "transport" } });
   callbacks.event(sessionId, { type: "session.error", data: { errorType: "query", errorCode: "foreign_credential", message: "Sensitive /note.md" } });
-  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId, error: "Sensitive /note.md" });
   callbacks.event(sessionId, { type: "assistant.message", data: { content: "Late answer" } });
   expect(store.getState().messages.at(-2)).toMatchObject({ content: "Partial", incomplete: true, streaming: false });
   expect(store.getState().messages.at(-1)?.error?.kind).toBe("network");
@@ -240,21 +237,23 @@ it("shows network retry progress and logs the terminal failure once, with no raw
   await service.dispose();
 });
 
-it("keeps a failure from an older send from completing a new turn", async () => {
+it("ignores an old send rejection after a newer turn starts", async () => {
   const { store, service } = make();
   await service.connect();
-  await service.send("First");
-  const [, sessionId, , turnId] = bridge.call.mock.lastCall!;
-  const callbacks = bridge.callbacks!;
-  callbacks.event(sessionId, { type: "session.idle", data: {} });
+  let rejectOld: (error: Error) => void = () => {};
+  const old = new Promise((_, reject) => { rejectOld = reject; });
+  bridge.call.mockImplementation(async (method: string, ...args: unknown[]) => {
+    if (method === "open") return "session-1";
+    if (method === "send" && args[1] === "First") return old;
+  });
+  const first = service.send("First");
+  await vi.waitFor(() => expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "First"));
+  await service.stop();
   await service.send("Next");
-  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId, error: "Late reply", info: { kind: "unknown" } });
+  rejectOld(new Error("Late reply"));
+  await first;
   expect(store.getState()).toMatchObject({ connection: "ready", busy: true });
-  const current = bridge.call.mock.lastCall![3];
-  callbacks.turnEnded({ kind: "turn-end", sessionId, turnId: current, error: "Session disconnected while waiting for a response", info: { connection: "closed" } });
-  callbacks.disconnected();
-  expect(store.getState()).toMatchObject({ connection: "error", busy: false, connectionError: { kind: "cli-exited" } });
-  expect(store.getState().messages.filter(({ role }) => role === "error")).toHaveLength(1);
+  expect(store.getState().messages.some(({ role }) => role === "error")).toBe(false);
   await service.dispose();
 });
 
@@ -284,7 +283,7 @@ it("only reconnects once if an auto-reconnect cannot start the CLI", async () =>
   bridge.call.mockImplementation(async (method: string) => {
     if (method === "connect") throw new Error("Not authenticated");
   });
-  await Promise.all([service.send("First"), service.send("Second")]);
+  await expect(Promise.all([service.send("First"), service.send("Second")])).resolves.toEqual([false, false]);
   expect(bridge.call.mock.calls.filter(([method]) => method === "connect")).toHaveLength(2);
   expect(store.getState()).toMatchObject({ connection: "error", connectionError: { kind: "not-signed-in" }, busy: false });
   expect(bridge.call).not.toHaveBeenCalledWith("open", expect.anything());
@@ -310,7 +309,7 @@ it("retries a mid-session model failure in a fresh session with the default mode
   expect(bridge.call.mock.calls.filter(([method]) => method === "open")).toEqual([
     ["open", expect.not.objectContaining({ model: expect.anything() }), expect.any(Array)],
   ]);
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Second", expect.any(Number));
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Second");
   await service.dispose();
 });
 
@@ -332,5 +331,70 @@ it.each([
   await service.reconnect();
   expect(store.getState().connection).toBe("ready");
   expect(bridge.call.mock.calls.filter(([method]) => method === "connect")).toHaveLength(1);
+  await service.dispose();
+});
+
+it("keeps a progressing turn and an unattended permission alive past 30 minutes", async () => {
+  vi.useFakeTimers();
+  const { store, service } = make();
+  try {
+    await service.connect();
+    // A delayed acknowledgment must not end a turn that is already streaming or asking for permission.
+    bridge.call.mockImplementation(async (method: string) => {
+      if (method === "open") return "session-1";
+      if (method === "send") return new Promise(() => {});
+    });
+    const sending = service.send("Long task");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Long task");
+    for (let index = 0; index < 34; index++) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      bridge.callbacks!.event("session-1", { type: "assistant.message_delta", data: { deltaContent: "." } });
+    }
+    expect(store.getState().busy).toBe(true);
+    expect(store.getState().stalled).toBeUndefined();
+
+    const decision = bridge.callbacks!.permission({ kind: "write", fileName: "note.md" });
+    const permission = store.getState().permission;
+    expect(permission).toBeDefined();
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    expect(store.getState()).toMatchObject({ busy: true, permission });
+    expect(store.getState().stalled).toBeUndefined();
+    service.resolvePermission(permission!.id, "once");
+    await expect(decision).resolves.toMatchObject({ kind: "approved" });
+    await vi.advanceTimersByTimeAsync(135_000);
+    expect(store.getState().stalled?.kind).toBe("stalled");
+    bridge.callbacks!.event("session-1", { type: "session.idle", data: {} });
+    expect(store.getState()).toMatchObject({ busy: false, stalled: undefined });
+    await expect(sending).resolves.toBe(true);
+  } finally {
+    await service.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it("reports fresh context after a classified resume failure and retries without duplicate prompts", async () => {
+  const { store, service } = make();
+  await service.connect();
+  await service.send("First");
+  bridge.callbacks!.event("session-1", { type: "session.error", data: { message: "offline ECONNREFUSED" } });
+  const oldRetry = store.getState().retryMessageId;
+  bridge.call.mockImplementation(async (method: string, ...args: unknown[]) => {
+    if (method === "open" && args[2]) throw new Error("resume offline ECONNREFUSED");
+    if (method === "open") return "session-2";
+  });
+
+  await service.retry(oldRetry);
+  expect(store.getState().messages.at(-1)?.error?.kind).toBe("network");
+  expect(store.getState().retryMessageId).not.toBe(oldRetry);
+  expect(store.getState().messages.some(({ content }) => content.includes("fresh context"))).toBe(false);
+  await service.retry(oldRetry);
+  expect(bridge.call).not.toHaveBeenCalledWith("send", "session-2", "First");
+  await service.retry();
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-2", "First");
+  expect(store.getState().messages.filter(({ role }) => role === "user")).toEqual([
+    expect.objectContaining({ content: "First" }),
+  ]);
+  expect(store.getState().messages.filter(({ content }) => content.includes("A new conversation started"))).toHaveLength(1);
   await service.dispose();
 });

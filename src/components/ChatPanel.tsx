@@ -67,7 +67,7 @@ export function ChatPanel() {
 
   const send = (text: string) => {
     pinned.current = true;
-    void service.send(text, { includeActiveNote: includeNote });
+    return service.send(text, { includeActiveNote: includeNote });
   };
 
   const changeModel = (value: string) => {

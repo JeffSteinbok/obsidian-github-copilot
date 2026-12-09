@@ -29,7 +29,7 @@ function monitorConnection(runtime: CopilotClient): void {
     void runtime.getStatus().catch((error: unknown) => {
       if (serializeError(error).info.connection) notifyCliDisconnected();
     }).finally(() => { checking = false; });
-  }, 1000);
+  }, 2000);
   healthCheck.unref();
 }
 
@@ -154,16 +154,9 @@ async function run(call: Call<SdkCommands>) {
       return sessionId;
     }
     case "send": {
-      const [sessionId, prompt, turnId] = call.args;
-      const session = getSession(sessionId);
-      void session.sendAndWait({ prompt }, 30 * 60_000).then(
-        () => send({ kind: "turn-end", sessionId, turnId }),
-        (error: unknown) => {
-          const { message, info } = serializeError(error, "send");
-          send({ kind: "turn-end", sessionId, turnId, error: message, info });
-          if (info.connection) notifyCliDisconnected();
-        },
-      );
+      const [sessionId, prompt] = call.args;
+      // The RPC acknowledges submission. Session events and transport failure end the turn.
+      await getSession(sessionId).send({ prompt });
       return;
     }
     case "abort": await getSession(call.args[0]).abort(); return;

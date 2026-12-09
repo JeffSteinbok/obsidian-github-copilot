@@ -27,6 +27,7 @@ interface ActionContext {
   pluginVersion: string;
   openSettings?: () => void;
   switchModel?: () => void;
+  retryMessageId?: string;
 }
 
 export function errorActions(error: Pick<CopilotError, "actions" | "docs" | "url"> & Partial<Pick<CopilotError, "kind">>,
@@ -45,7 +46,7 @@ export function errorActions(error: Pick<CopilotError, "actions" | "docs" | "url
     "open-settings": openSettings,
     "open-docs": docsUrl(error.docs),
     reconnect: () => service.reconnect(),
-    retry: () => service.retry(),
+    retry: context.retryMessageId ? () => service.retry(context.retryMessageId) : undefined,
     "switch-model": switchModel,
     "open-url": error.url,
     "report-bug": bugReportUrl(diagnostics),
@@ -67,17 +68,18 @@ export function errorActions(error: Pick<CopilotError, "actions" | "docs" | "url
   });
 }
 
-export function ErrorCallout({ error, message = error.message, switchModel, className, notice = false }: {
+export function ErrorCallout({ error, message = error.message, switchModel, className, notice = false, messageId }: {
   error: CopilotError;
   message?: string;
   switchModel?: () => void;
   className?: string;
   notice?: boolean;
+  messageId?: string;
 }) {
   const { service, openSettings, pluginVersion } = usePlugin();
   const cliVersion = useChat((state) => state.cliVersion);
   const nodeVersion = useChat((state) => state.nodeVersion);
-  const busy = useChat((state) => state.busy);
+  const retryMessageId = useChat((state) => state.retryMessageId === messageId ? messageId : undefined);
   return (
     <div className={`gcv-error-callout ${className ?? ""}`} role={notice ? "status" : "alert"}>
       <div className="gcv-error-callout__message">
@@ -85,10 +87,10 @@ export function ErrorCallout({ error, message = error.message, switchModel, clas
         <span>{message}</span>
       </div>
       <div className="gcv-error-callout__actions">
-        {errorActions(error, { service, openSettings, switchModel, pluginVersion, state: { cliVersion, nodeVersion } })
+        {errorActions(error, { service, openSettings, switchModel, retryMessageId, pluginVersion, state: { cliVersion, nodeVersion } })
           .map(({ action, label, target }) => typeof target === "string"
             ? <a key={action} href={target} className="external-link" target="_blank" rel="noopener noreferrer">{label}</a>
-            : <button key={action} type="button" disabled={busy && action === "retry"} onClick={() => void target()}>{label}</button>)}
+            : <button key={action} type="button" onClick={() => void target()}>{label}</button>)}
       </div>
     </div>
   );

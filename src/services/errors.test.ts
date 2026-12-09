@@ -33,7 +33,6 @@ it.each([
   [new Error("Execution failed: Failed to get response from the AI model; retried 5 times (total retry wait time: 23.00 seconds) Last error: connection refused [ECONNREFUSED]"), "network", "network", "retry"],
   [new Error("Connection is disposed."), "cli-exited", "stopped", "reconnect"],
   [new Error("Session disconnected while waiting for a response"), "cli-exited", "stopped", "reconnect"],
-  [new Error("Timeout after 1800000ms waiting for session.idle"), "network", "network", "retry"],
   [new Error("Timeout waiting for CLI server to start"), "timeout", "stopped", "reconnect"],
   [from("note path secret", { errorType: "not-yet-known", errorCode: "new-code" }), "unknown", "troubleshooting", "report-bug"],
   [from("successfully ignored", { errorType: "context_limit" }), "unknown", "troubleshooting", "new-chat"],

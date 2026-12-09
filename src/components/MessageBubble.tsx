@@ -14,7 +14,7 @@ export function MessageBubble({ message, switchModel }: { message: ChatMessage; 
     return <div className="gcv-msg gcv-msg--user">{message.content}</div>;
   }
   if (message.role === "error" || message.role === "notice") {
-    if (message.error) return <ErrorCallout error={message.error} message={message.content} switchModel={switchModel}
+    if (message.error) return <ErrorCallout error={message.error} message={message.content} messageId={message.id} switchModel={switchModel}
       className={`gcv-msg gcv-msg--${message.role}`} notice={message.role === "notice"} />;
     return (
       <div className={`gcv-msg gcv-msg--${message.role}`}>

@@ -102,8 +102,7 @@ connection.onRequest(async (method, params) => {
       }
       return { sessionId: params.sessionId ?? "s-1", workspacePath: "/tmp" };
     case "session.sendAndWait":
-      if (mode !== "send-reject") throw new rpc.ResponseError(-32601, "Unhandled method session.sendAndWait");
-      // Exercise an RPC rejection before any events arrive.
+      throw new rpc.ResponseError(-32601, "Unexpected completion RPC");
     case "session.send": {
       if (mode === "send-reject") throw new rpc.ResponseError(-32603, "SDK rejected session.send.", {
         ...failures.auth, notes: "private", stack: "private", providerCallId: "private", statusCode: 401,
