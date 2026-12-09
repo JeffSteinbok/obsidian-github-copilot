@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 Troubleshooting
+    url: https://github.com/JeffSteinbok/obsidian-github-copilot#troubleshooting
+    about: Check setup guidance and common troubleshooting steps before reporting an issue.

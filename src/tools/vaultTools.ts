@@ -19,6 +19,11 @@ function textArg(value: unknown, name: string): string {
 export const WRITE_TOOL_NAMES = ["vault_create_note", "vault_edit_note", "vault_append_note"] as const;
 
 const MAX_READ_CHARS = 60_000;
+const SEARCH_YIELD_INTERVAL = 100;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 /** Normalize a vault-relative path and reject anything that could escape the vault. */
 export function safeVaultPath(input: unknown, configDir = ".obsidian"): string {
@@ -86,11 +91,14 @@ function truncate(text: string): string {
   return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n\n…[truncated ${text.length - MAX_READ_CHARS} characters]` : text;
 }
 
-export function searchVault(app: App, query: string, limit = 20): Array<{ path: string; score: number; snippet?: string }> {
+export async function searchVault(app: App, query: string, limit = 20): Promise<Array<{ path: string; score: number; snippet?: string }>> {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
   const results: Array<{ path: string; score: number; snippet?: string }> = [];
-  for (const file of app.vault.getMarkdownFiles()) {
+  const files = app.vault.getMarkdownFiles();
+  for (let index = 0; index < files.length; index++) {
+    if (index > 0 && index % SEARCH_YIELD_INTERVAL === 0) await yieldToEventLoop();
+    const file = files[index];
     if (!isVisibleNote(app, file)) continue;
     const cache = app.metadataCache.getFileCache(file);
     const haystacks = {
@@ -106,10 +114,19 @@ export function searchVault(app: App, query: string, limit = 20): Array<{ path: 
       if (haystacks.tags.includes(term)) score += 2;
       if (haystacks.aliases.includes(term)) score += 2;
     }
-    if (score > 0) results.push({ path: file.path, score });
+    if (score > 0) {
+      const match = { path: file.path, score };
+      const position = results.findIndex((result) =>
+        result.score < score || (result.score === score && result.path.localeCompare(file.path) > 0));
+      if (position === -1) {
+        if (results.length < limit) results.push(match);
+      } else {
+        results.splice(position, 0, match);
+        if (results.length > limit) results.pop();
+      }
+    }
   }
-  results.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path));
-  return results.slice(0, limit);
+  return results;
 }
 
 function readAliases(value: unknown): string {
@@ -130,15 +147,19 @@ function isVisibleNote(app: App, file: TFile): boolean {
 
 /** Full-text pass over note bodies for queries the metadata index can't answer. */
 async function contentSearch(app: App, query: string, limit: number, exclude: Set<string>) {
-  const needle = query.toLowerCase();
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const hits: Array<{ path: string; score: number; snippet: string }> = [];
-  for (const file of app.vault.getMarkdownFiles()) {
+  const files = app.vault.getMarkdownFiles();
+  for (let index = 0; index < files.length; index++) {
+    if (index > 0 && index % SEARCH_YIELD_INTERVAL === 0) await yieldToEventLoop();
     if (hits.length >= limit) break;
+    const file = files[index];
     if (exclude.has(file.path) || !isVisibleNote(app, file) || !await isUnlinked(app, file.path)) continue;
     const text = await app.vault.cachedRead(file);
-    const idx = text.toLowerCase().indexOf(needle);
-    if (idx >= 0) {
-      const snippet = text.slice(Math.max(0, idx - 80), idx + needle.length + 80).replace(/\s+/g, " ").trim();
+    const lowerText = text.toLowerCase();
+    const idx = terms.length ? lowerText.indexOf(terms[0]) : -1;
+    if (idx >= 0 && terms.every((term) => lowerText.includes(term))) {
+      const snippet = text.slice(Math.max(0, idx - 80), idx + terms[0].length + 80).replace(/\s+/g, " ").trim();
       hits.push({ path: file.path, score: 1, snippet });
     }
   }
@@ -164,8 +185,8 @@ export function createVaultTools(app: App) {
       if (!query || query.length > 512) throw new Error("Provide a search query between 1 and 512 characters.");
       if (args.limit !== undefined && !Number.isInteger(args.limit)) throw new Error("Limit must be an integer.");
       const limit = typeof args.limit === "number" ? Math.min(Math.max(args.limit, 1), 100) : 20;
-      const meta: ReturnType<typeof searchVault> = [];
-      for (const match of searchVault(app, query, limit)) {
+      const meta: Awaited<ReturnType<typeof searchVault>> = [];
+      for (const match of await searchVault(app, query, limit)) {
         if (await isUnlinked(app, match.path)) meta.push(match);
       }
       const body = meta.length < limit ? await contentSearch(app, query, limit - meta.length, new Set(meta.map((m) => m.path))) : [];

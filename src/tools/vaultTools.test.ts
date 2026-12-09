@@ -1,5 +1,8 @@
-import { App, TFile } from "obsidian";
-import { createVaultTools, safeVaultPath } from "./vaultTools";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { App, FileSystemAdapter, TFile } from "obsidian";
+import { createVaultTools, safeVaultPath, searchVault } from "./vaultTools";
 
 describe("safeVaultPath", () => {
   it.each(["/absolute/note.md", "C:/x.md", "../x.md", "a/../../x.md", ".obsidian/plugins/x.md", ".OBSIDIAN/file.md", "notes/draft. /note.md", ""])("rejects %j", (p) => {
@@ -42,5 +45,63 @@ describe("vault_edit_note", () => {
     await expect(edit.handler({ path: "a.md", find: "aa", replace: "b" })).rejects.toThrow(/more than once/);
     await expect(edit.handler({ path: "script.js", content: "example" })).rejects.toThrow(/Only Markdown notes/);
     expect(get()).toBe("aaa");
+  });
+});
+
+describe("vault_search", () => {
+  it("finds separate query terms in note bodies and requires every term", async () => {
+    const app = new App();
+    const matches = [new TFile("matching.md"), new TFile("partial.md")];
+    app.vault.getMarkdownFiles.mockReturnValue(matches);
+    app.vault.cachedRead.mockImplementation(async (file: TFile) =>
+      file.path === "matching.md" ? "Alpha appears first, and omega appears later." : "Alpha appears without the second word.",
+    );
+    const search = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_search")!;
+
+    const result = await search.handler({ query: "alpha omega" });
+
+    expect(JSON.parse(result)).toEqual([
+      expect.objectContaining({ path: "matching.md", snippet: expect.stringContaining("Alpha appears first") }),
+    ]);
+  });
+
+  it("yields while scanning large vaults", async () => {
+    const app = new App();
+    app.vault.getMarkdownFiles.mockReturnValue(
+      Array.from({ length: 205 }, (_, index) => new TFile(`note-${index}.md`)),
+    );
+    let timerFired = false;
+    setTimeout(() => { timerFired = true; }, 0);
+    app.metadataCache.getFileCache.mockImplementation(() => {
+      if (app.metadataCache.getFileCache.mock.calls.length === 101) {
+        expect(timerFired).toBe(true);
+      }
+      return null;
+    });
+
+    await searchVault(app as unknown as import("obsidian").App, "no-match");
+
+    expect(app.metadataCache.getFileCache).toHaveBeenCalledTimes(205);
+  });
+});
+
+describe("vault path safety", () => {
+  it.skipIf(process.platform === "win32")("refuses to edit a symlinked note", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gcv-vault-test-"));
+    try {
+      const outside = join(directory, "outside.md");
+      await writeFile(outside, "keep this content");
+      await symlink(outside, join(directory, "linked.md"));
+
+      const app = new App();
+      app.vault.adapter = new FileSystemAdapter(directory);
+      app.vault.getFileByPath.mockReturnValue(new TFile("linked.md"));
+      const edit = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_edit_note")!;
+
+      await expect(edit.handler({ path: "linked.md", content: "changed" })).rejects.toThrow(/Linked or special files/);
+      expect(await readFile(outside, "utf8")).toBe("keep this content");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
