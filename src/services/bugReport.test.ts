@@ -1,16 +1,17 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { parse } from "yaml";
 import { bugReportUrl, diagnosticText } from "./bugReport";
 
-const require = createRequire(import.meta.url);
-const { load } = require("js-yaml") as { load: (yaml: string) => { body: Array<{ id?: string; attributes: { options?: string[] } }> } };
+interface IssueTemplate {
+  body: Array<{ id?: string; attributes: { options?: string[] } }>;
+}
 
 const versions = { pluginVersion: "0.1.1", obsidianVersion: "1.14.4", cliVersion: "1.0.123", nodeVersion: "24.1.0", osVersion: "25.0.0" };
 
 it.each([["darwin", "macOS"], ["win32", "Windows"], ["linux", "Linux"], ["aix", "Other"]] as const)(
   "uses template field IDs and prefills the %s dropdown option", (platform, option) => {
-    const template = load(readFileSync(".github/ISSUE_TEMPLATE/bug_report.yml", "utf8"));
+    const template = parse(readFileSync(".github/ISSUE_TEMPLATE/bug_report.yml", "utf8")) as IssueTemplate;
     const url = new URL(bugReportUrl({ ...versions, platform, kind: "cli-exited" }));
     expect(url.searchParams.get("template")).toBe("bug_report.yml");
     expect(url.searchParams.get("title")).toBe("[cli-exited] ");
