@@ -3,6 +3,7 @@ import { cleanup, mount } from "../__mocks__/mount";
 import { installObsidianDom } from "../__mocks__/setup";
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "./ChatInput";
+import { COPILOT_ICON } from "../icons";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPrompt } from "./PermissionPrompt";
 
@@ -134,4 +135,28 @@ it("shows selected Fusion models, their badges, and an empty search before resto
   expect(screen.getByRole("listbox")).toBeVisible();
   unmount();
   expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+it("replaces the send icon on repeated busy transitions", () => {
+  const { component } = mount((parent) => new ChatInput(parent, vi.fn(), vi.fn()));
+  for (const busy of [false, true, false, true, false]) {
+    component.update(busy, false, "Message");
+    const button = screen.getByRole("button", { name: busy ? "Stop" : "Send" });
+    const icons = button.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toHaveAttribute("data-icon", busy ? "square" : "arrow-up");
+  }
+});
+
+it("replaces the model icon while keeping one chevron across Fusion transitions", () => {
+  const options = [{ value: "fusion:high", label: "Copilot Fusion · High", group: "fusion" as const }];
+  const { component } = mount((parent) => new ModelPicker(parent, vi.fn()));
+  for (const value of ["", "fusion:high", "", "fusion:high", ""]) {
+    component.update(options, value, false);
+    const icons = screen.getByRole("button").querySelectorAll("svg");
+    expect(Array.from(icons, (icon) => icon.getAttribute("data-icon"))).toEqual([
+      value ? "sparkles" : COPILOT_ICON,
+      "chevron-down",
+    ]);
+  }
 });

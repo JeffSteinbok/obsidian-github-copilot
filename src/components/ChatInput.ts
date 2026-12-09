@@ -1,5 +1,5 @@
-import { Component, setIcon } from "obsidian";
-import { createIcon } from "./Icon";
+import { Component } from "obsidian";
+import { createIcon, replaceIcon } from "./Icon";
 
 export class ChatInput extends Component {
   readonly el: HTMLDivElement;
@@ -40,7 +40,7 @@ export class ChatInput extends Component {
       this.busy = busy;
       this.button.toggleClass("gcv-send--stop", busy);
       this.button.setAttribute("aria-label", busy ? "Stop" : "Send");
-      setIcon(this.icon, busy ? "square" : "arrow-up");
+      replaceIcon(this.icon, busy ? "square" : "arrow-up");
     }
     this.input.disabled = disabled;
     this.input.placeholder = placeholder;

@@ -229,3 +229,39 @@ it("places connection, stall, and permission notices around the messages and rem
   expect(prompt).not.toBeInTheDocument();
   expect(screen.queryByText("Starting Copilot…")).toBeNull();
 });
+
+it("replaces the note chip icon across repeated context toggles", async () => {
+  const user = userEvent.setup();
+  setup();
+  const chip = screen.getByRole("button", { name: "Today" });
+  for (const enabled of [true, false, true, false]) {
+    expect(chip).toHaveAttribute("aria-pressed", String(enabled));
+    const icons = chip.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toHaveAttribute("data-icon", enabled ? "file-text" : "file-x");
+    await user.click(chip);
+  }
+});
+
+it("replaces each tool status icon while preserving its summary", () => {
+  const { store } = setup();
+  const states = [
+    ["running", "loader"],
+    ["done", "check-circle-2"],
+    ["running", "loader"],
+    ["failed", "x-circle"],
+  ] as const;
+  store.setState({ messages: [{
+    id: "a", role: "assistant", content: "", toolCalls: [{ id: "t", name: "vault_search", status: "running" }],
+  }] });
+  const summary = screen.getByText("Searched vault").closest("summary")!;
+  for (const [status, icon] of states) {
+    store.setState({ messages: [{
+      id: "a", role: "assistant", content: "", toolCalls: [{ id: "t", name: "vault_search", status }],
+    }] });
+    expect(screen.getByText("Searched vault").closest("summary")).toBe(summary);
+    const icons = summary.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toHaveAttribute("data-icon", icon);
+  }
+});

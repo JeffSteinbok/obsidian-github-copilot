@@ -1,9 +1,9 @@
-import { Component, setIcon, setTooltip } from "obsidian";
+import { Component, setTooltip } from "obsidian";
 import { ChatInput } from "./ChatInput";
 import { COPILOT_ICON } from "../icons";
 import type { ChatMessage, ChatState } from "../store/chatStore";
 import { ErrorCallout } from "./ErrorCallout";
-import { createIcon } from "./Icon";
+import { createIcon, replaceIcon } from "./Icon";
 import { MessageBubble } from "./MessageBubble";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPrompt } from "./PermissionPrompt";
@@ -69,7 +69,7 @@ export class ChatPanel extends Component {
     this.noteLabel = this.noteChip.createSpan({ cls: "gcv-chip__text" });
     this.registerDomEvent(this.noteChip, "click", () => {
       this.includeNote = !this.includeNote;
-      setIcon(this.noteIcon, this.includeNote ? "file-text" : "file-x");
+      replaceIcon(this.noteIcon, this.includeNote ? "file-text" : "file-x");
       this.updateNoteChip();
     });
     this.updateNoteChip();

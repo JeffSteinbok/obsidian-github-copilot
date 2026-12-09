@@ -1,7 +1,8 @@
 import type { ToolCall } from "../store/chatStore";
 import { ErrorCallout } from "./ErrorCallout";
 import type { PluginContextValue } from "./context";
-import { Component, setIcon } from "obsidian";
+import { Component } from "obsidian";
+import { replaceIcon } from "./Icon";
 
 const FRIENDLY: Record<string, string> = {
   vault_search: "Searched vault",
@@ -53,7 +54,7 @@ export class ToolCallBlock extends Component {
     while (this.summary.nextElementSibling) this.summary.nextElementSibling.remove();
     this.el.className = `gcv-tool gcv-tool--${call.status}`;
     const icon = call.status === "running" ? "loader" : call.status === "failed" ? "x-circle" : "check-circle-2";
-    setIcon(this.icon, icon);
+    replaceIcon(this.icon, icon);
     this.icon.toggleClass("gcv-spin", call.status === "running");
     this.label.textContent = toolSummary(call);
     if (call.args && Object.keys(call.args).length) {

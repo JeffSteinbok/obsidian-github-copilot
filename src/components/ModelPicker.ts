@@ -1,7 +1,7 @@
-import { Component, setIcon } from "obsidian";
+import { Component } from "obsidian";
 import { labelFor, shortBadge, type ModelOption } from "../services/models";
 import { COPILOT_ICON } from "../icons";
-import { createIcon } from "./Icon";
+import { createIcon, replaceIcon } from "./Icon";
 
 function groupOptions(options: ModelOption[], filter: string) {
   const q = filter.trim().toLowerCase();
@@ -56,7 +56,7 @@ export class ModelPicker extends Component {
     const isFusion = value.startsWith("fusion:");
     if (isFusion !== this.value.startsWith("fusion:")) {
       this.trigger.toggleClass("gcv-chip--fusion", isFusion);
-      setIcon(this.icon, isFusion ? "sparkles" : COPILOT_ICON);
+      replaceIcon(this.icon, isFusion ? "sparkles" : COPILOT_ICON);
     }
     this.options = options;
     this.value = value;
@@ -79,7 +79,7 @@ export class ModelPicker extends Component {
     const el = doc.body.createDiv({ cls: "gcv-popover", attr: { role: "listbox" } });
     scope.register(() => el.remove());
     const search = el.createEl("input", {
-      cls: "gcv-popover__search", attr: { placeholder: "Search models", autofocus: true },
+      cls: "gcv-popover__search", attr: { placeholder: "Search models" },
       value: this.filter,
     });
     const list = el.createDiv({ cls: "gcv-popover__list" });

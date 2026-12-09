@@ -31,7 +31,11 @@ export class FileSystemAdapter {
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 export const apiVersion = "1.14.4";
-export const setIcon = vi.fn();
+export const setIcon = vi.fn((el: HTMLElement, name: string) => {
+  const svg = el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("data-icon", name);
+  el.append(svg);
+});
 export const addIcon = vi.fn();
 export const setTooltip = vi.fn();
 export const MarkdownRenderer = { render: vi.fn(async (_app: unknown, md: string, el: HTMLElement) => void (el.textContent = md)) };
