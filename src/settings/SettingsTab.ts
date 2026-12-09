@@ -6,6 +6,18 @@ import { docsUrl } from "../services/docs";
 import { resolveCliPath, resolveNodePath, type PathResolution } from "../services/cliPath";
 import { LOG_LEVELS, logDirectory } from "../services/logger";
 import { FALLBACK_MODEL_OPTIONS, labelFor } from "../services/models";
+import type { ChatState } from "../store/chatStore";
+
+export function statusText(state: Pick<ChatState, "connection" | "connectionError" | "nodeVersion" | "cliVersion" | "login">): string {
+  const versions = [
+    state.cliVersion && `Copilot CLI ${state.cliVersion}`,
+    state.nodeVersion && `Node.js ${state.nodeVersion}`,
+  ].filter(Boolean);
+  const status = state.connection === "ready"
+    ? ["Connected", ...versions, state.login && `signed in as ${state.login}`].filter(Boolean).join(" · ")
+    : state.connectionError?.message ?? (state.connection === "starting" ? "Starting Copilot…" : "Open the Copilot panel to connect.");
+  return state.connection !== "ready" && versions.length ? `${status} (${versions.join(" · ")})` : status;
+}
 
 export class CopilotVaultSettingTab extends PluginSettingTab {
   private unsubscribeStatus?: () => void;
@@ -160,14 +172,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
   private renderStatus(setting: Setting): void {
     this.unsubscribeStatus?.();
     const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
-      const versions = [
-        state.cliVersion && `Copilot CLI ${state.cliVersion}`,
-        state.nodeVersion && `Node.js ${state.nodeVersion}`,
-      ].filter(Boolean);
-      const status = state.connection === "ready"
-        ? ["Connected", ...versions, state.login && `signed in as ${state.login}`].filter(Boolean).join(" · ")
-        : state.connectionError?.message ?? (state.connection === "starting" ? "Starting Copilot…" : "Open the Copilot panel to connect.");
-      setting.setDesc(state.connection !== "ready" && versions.length ? `${status} (${versions.join(" · ")})` : status);
+      setting.setDesc(statusText(state));
       setting.controlEl.empty();
       const stateIcons = { ready: "check-circle-2", error: "alert-triangle", starting: "loader", idle: "info" };
       const icon = setting.controlEl.createSpan({ cls: state.connection === "starting" ? "gcv-spin" : undefined });

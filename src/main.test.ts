@@ -1,4 +1,6 @@
-import GitHubCopilotVaultPlugin from "./main";
+import type { Workspace } from "obsidian";
+import GitHubCopilotVaultPlugin, { ensureChatLeaf } from "./main";
+import { VIEW_TYPE_COPILOT_VAULT } from "./types/settings";
 
 function setup(data: object | null, local: object | null = null, previousLocal: object | null = null) {
   const app = {
@@ -98,4 +100,27 @@ it("captures the selection and waits for startup before sending it", async () =>
   startup.resolve();
   await sending;
   expect(send).toHaveBeenCalledWith("Explain this passage:\n\nFirst selection");
+});
+
+it("reveals an existing chat leaf or configures a new one before revealing it", async () => {
+  const leaf = { setViewState: vi.fn(async () => {}) };
+  const workspace = {
+    getLeavesOfType: vi.fn().mockReturnValueOnce([leaf]).mockReturnValue([]),
+    getRightLeaf: vi.fn().mockReturnValueOnce(leaf).mockReturnValue(null),
+    revealLeaf: vi.fn(async () => {}),
+  };
+  const open = () => ensureChatLeaf(workspace as unknown as Workspace);
+
+  await expect(open()).resolves.toBe(leaf);
+  expect(workspace.getRightLeaf).not.toHaveBeenCalled();
+  expect(leaf.setViewState).not.toHaveBeenCalled();
+  expect(workspace.revealLeaf).toHaveBeenCalledWith(leaf);
+
+  workspace.revealLeaf.mockClear();
+  await expect(open()).resolves.toBe(leaf);
+  expect(workspace.getRightLeaf).toHaveBeenCalledWith(false);
+  expect(leaf.setViewState).toHaveBeenCalledWith({ type: VIEW_TYPE_COPILOT_VAULT, active: true });
+  expect(leaf.setViewState).toHaveBeenCalledBefore(workspace.revealLeaf);
+  await expect(open()).resolves.toBeNull();
+  expect(workspace.revealLeaf).toHaveBeenCalledOnce();
 });

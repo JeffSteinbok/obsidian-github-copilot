@@ -53,7 +53,7 @@ export interface ChatState {
 }
 
 let counter = 0;
-export const newId = (prefix = "m"): string => `${prefix}-${Date.now().toString(36)}-${(counter++).toString(36)}`;
+export const newId = (prefix = "m", now = Date.now()): string => `${prefix}-${now.toString(36)}-${(counter++).toString(36)}`;
 
 export function createChatStore(initial: Partial<ChatState> = {}) {
   return createStore<ChatState>()(() => ({
@@ -85,22 +85,6 @@ export const chatActions = {
 
   updateMessage(store: ChatStore, id: string, patch: (m: ChatMessage) => Partial<ChatMessage>): void {
     store.setState((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch(m) } : m)) }));
-  },
-
-  appendDelta(store: ChatStore, delta: string): void {
-    const msg = chatActions.currentAssistant(store);
-    chatActions.updateMessage(store, msg.id, (m) => ({ content: m.content + delta }));
-  },
-
-  appendReasoning(store: ChatStore, delta: string): void {
-    const msg = chatActions.currentAssistant(store);
-    chatActions.updateMessage(store, msg.id, (m) => ({ reasoning: (m.reasoning ?? "") + delta }));
-  },
-
-  /** Final assistant message content replaces streamed text (they should match). */
-  finalizeAssistant(store: ChatStore, content: string, model?: string): void {
-    const msg = chatActions.currentAssistant(store);
-    chatActions.updateMessage(store, msg.id, (m) => ({ content: content || m.content, model: model ?? m.model }));
   },
 
   startTool(store: ChatStore, call: Omit<ToolCall, "status">): void {

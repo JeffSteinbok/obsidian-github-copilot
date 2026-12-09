@@ -1,4 +1,4 @@
-import { Plugin, type WorkspaceLeaf } from "obsidian";
+import { Plugin, type App, type WorkspaceLeaf } from "obsidian";
 import { COPILOT_ICON, registerIcons } from "./icons";
 import { CopilotService } from "./services/CopilotService";
 import { CopilotVaultSettingTab } from "./settings/SettingsTab";
@@ -36,7 +36,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     if (local == null) this.app.saveLocalStorage(this.pathsStorageKey, paths);
     if (hasLegacyPaths) await this.saveSettings();
     this.store = createChatStore({ model: this.settings.model });
-    this.service = new CopilotService(this.app, this.store, () => this.settings, undefined, () => this.updateSettings({ model: "" }));
+    this.service = new CopilotService(this.app, this.store, () => this.settings, undefined, { saveDefaultModel: () => this.updateSettings({ model: "" }) });
 
     this.registerView(
       VIEW_TYPE_COPILOT_VAULT,
@@ -105,12 +105,16 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   }
 
   async activateView(): Promise<void> {
-    const { workspace } = this.app;
-    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_COPILOT_VAULT)[0] ?? null;
-    if (!leaf) {
-      leaf = workspace.getRightLeaf(false);
-      await leaf?.setViewState({ type: VIEW_TYPE_COPILOT_VAULT, active: true });
-    }
-    if (leaf) await workspace.revealLeaf(leaf);
+    await ensureChatLeaf(this.app.workspace);
   }
+}
+
+export async function ensureChatLeaf(workspace: App["workspace"]): Promise<WorkspaceLeaf | null> {
+  let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE_COPILOT_VAULT)[0] ?? null;
+  if (!leaf) {
+    leaf = workspace.getRightLeaf(false);
+    await leaf?.setViewState({ type: VIEW_TYPE_COPILOT_VAULT, active: true });
+  }
+  if (leaf) await workspace.revealLeaf(leaf);
+  return leaf;
 }

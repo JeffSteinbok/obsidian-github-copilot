@@ -47,22 +47,31 @@ function notePath(app: App, value: unknown, addExtension = false): string {
   return relative;
 }
 
-// Vault APIs handle all content; stat only the native paths to reject linked directories and files.
-async function isUnlinked(app: App, relative: string, folders?: Map<string, Promise<boolean>>): Promise<boolean> {
-  if (relative === "/") return true;
+export interface VaultFs {
+  lstat(relative: string): Promise<Pick<Awaited<ReturnType<typeof lstat>>, "isSymbolicLink" | "isDirectory" | "isFile" | "nlink">>;
+}
+
+function nodeVaultFs(app: App): VaultFs {
   const adapter = app.vault.adapter;
   if (!(adapter instanceof FileSystemAdapter)) throw new Error("Vault tools require a local desktop vault.");
+  return { lstat: (relative) => lstat(adapter.getFullPath(relative)) };
+}
+
+// Vault APIs handle all content; stat only the native paths to reject linked directories and files.
+async function isUnlinked(app: App, fs: VaultFs | undefined, relative: string, folders?: Map<string, Promise<boolean>>): Promise<boolean> {
+  if (relative === "/") return true;
+  const filesystem = fs ?? nodeVaultFs(app);
   const parent = relative.slice(0, Math.max(0, relative.lastIndexOf("/")));
   if (parent) {
     let check = folders?.get(parent);
     if (!check) {
-      check = isUnlinked(app, parent, folders);
+      check = isUnlinked(app, fs, parent, folders);
       folders?.set(parent, check);
     }
     if (!await check) return false;
   }
   try {
-    const stat = await lstat(adapter.getFullPath(relative));
+    const stat = await filesystem.lstat(relative);
     return !stat.isSymbolicLink() && (stat.isDirectory() || (stat.isFile() && stat.nlink === 1));
   } catch (error) {
     if (typeof error === "object" && error && "code" in error && error.code === "ENOENT") return true;
@@ -70,12 +79,12 @@ async function isUnlinked(app: App, relative: string, folders?: Map<string, Prom
   }
 }
 
-async function assertUnlinked(app: App, path: string): Promise<void> {
-  if (!await isUnlinked(app, path)) throw new Error("Linked or special files and folders are off limits.");
+async function assertUnlinked(app: App, fs: VaultFs | undefined, path: string): Promise<void> {
+  if (!await isUnlinked(app, fs, path)) throw new Error("Linked or special files and folders are off limits.");
 }
 
-async function getNote(app: App, path: string): Promise<TFile> {
-  await assertUnlinked(app, path);
+async function getNote(app: App, fs: VaultFs | undefined, path: string): Promise<TFile> {
+  await assertUnlinked(app, fs, path);
   const file = app.vault.getFileByPath(path);
   if (!file || file instanceof TExternalFile) throw new Error(`No vault note at "${path}".`);
   return file;
@@ -91,10 +100,33 @@ function truncate(text: string): string {
   return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n\n…[truncated ${text.length - MAX_READ_CHARS} characters]` : text;
 }
 
+type RankedNote = { path: string; score: number };
+
+export function scoreNote(haystacks: { path: string; headings: string; tags: string; aliases: string }, terms: readonly string[]): number {
+  let score = 0;
+  for (const term of terms) {
+    if (haystacks.path.includes(term)) score += 3;
+    if (haystacks.headings.includes(term)) score += 2;
+    if (haystacks.tags.includes(term)) score += 2;
+    if (haystacks.aliases.includes(term)) score += 2;
+  }
+  return score;
+}
+
+export function insertRanked(results: readonly RankedNote[], match: RankedNote, limit: number): readonly RankedNote[] {
+  const position = results.findIndex((result) =>
+    result.score < match.score || (result.score === match.score && result.path.localeCompare(match.path) > 0));
+  if (position === -1) return results.length >= limit ? results : [...results, match];
+  const ranked = results.slice();
+  ranked.splice(position, 0, match);
+  if (ranked.length > limit) ranked.pop();
+  return ranked;
+}
+
 export async function searchVault(app: App, query: string, limit = 20, canInclude?: (path: string) => Promise<boolean>): Promise<Array<{ path: string; score: number; snippet?: string }>> {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
-  const results: Array<{ path: string; score: number; snippet?: string }> = [];
+  let results: readonly RankedNote[] = [];
   const files = app.vault.getMarkdownFiles();
   for (let index = 0; index < files.length; index++) {
     if (index > 0 && index % SEARCH_YIELD_INTERVAL === 0) await yieldToEventLoop();
@@ -107,28 +139,14 @@ export async function searchVault(app: App, query: string, limit = 20, canInclud
       tags: (cache?.tags ?? []).map((t) => t.tag.toLowerCase()).join(" "),
       aliases: readAliases(cache?.frontmatter?.aliases),
     };
-    let score = 0;
-    for (const term of terms) {
-      if (haystacks.path.includes(term)) score += 3;
-      if (haystacks.headings.includes(term)) score += 2;
-      if (haystacks.tags.includes(term)) score += 2;
-      if (haystacks.aliases.includes(term)) score += 2;
-    }
-    if (score > 0) {
-      const match = { path: file.path, score };
-      const position = results.findIndex((result) =>
-        result.score < score || (result.score === score && result.path.localeCompare(file.path) > 0));
-      if (position === -1 && results.length >= limit) continue;
-      if (canInclude && !await canInclude(file.path)) continue;
-      if (position === -1) {
-        results.push(match);
-      } else {
-        results.splice(position, 0, match);
-        if (results.length > limit) results.pop();
-      }
-    }
+    const score = scoreNote(haystacks, terms);
+    if (score <= 0) continue;
+    const match = { path: file.path, score };
+    const ranked = insertRanked(results, match, limit);
+    if (ranked === results || (canInclude && !await canInclude(file.path))) continue;
+    results = ranked;
   }
-  return results;
+  return [...results];
 }
 
 function readAliases(value: unknown): string {
@@ -168,7 +186,7 @@ async function contentSearch(app: App, query: string, limit: number, exclude: Se
   return hits;
 }
 
-export function createVaultTools(app: App) {
+export function createVaultTools(app: App, fs?: VaultFs) {
   const search = defineTool("vault_search", {
     title: "Search vault",
     description:
@@ -188,7 +206,7 @@ export function createVaultTools(app: App) {
       if (args.limit !== undefined && !Number.isInteger(args.limit)) throw new Error("Limit must be an integer.");
       const limit = typeof args.limit === "number" ? Math.min(Math.max(args.limit, 1), 100) : 20;
       const folders = new Map<string, Promise<boolean>>();
-      const canRead = (path: string) => isUnlinked(app, path, folders);
+      const canRead = (path: string) => isUnlinked(app, fs, path, folders);
       const meta = await searchVault(app, query, limit, canRead);
       const body = meta.length < limit ? await contentSearch(app, query, limit - meta.length, new Set(meta.map((m) => m.path)), canRead) : [];
       const all = [...meta, ...body];
@@ -205,7 +223,7 @@ export function createVaultTools(app: App) {
       required: ["path"],
     },
     skipPermission: true,
-    handler: async (args) => truncate(await app.vault.cachedRead(await getNote(app, notePath(app, args.path)))),
+    handler: async (args) => truncate(await app.vault.cachedRead(await getNote(app, fs, notePath(app, args.path)))),
   });
 
   const list = defineTool("vault_list", {
@@ -218,15 +236,15 @@ export function createVaultTools(app: App) {
     skipPermission: true,
     handler: async (args) => {
       const path = args.folder === undefined ? "/" : safeVaultPath(args.folder, app.vault.configDir);
-      await assertUnlinked(app, path);
+      await assertUnlinked(app, fs, path);
       const folder = path === "/" ? app.vault.getRoot() : app.vault.getAbstractFileByPath(path);
       if (!(folder instanceof TFolder)) throw new Error(`No folder at "${path}".`);
       const entries: string[] = [];
       const config = app.vault.configDir.toLowerCase().normalize("NFC");
       for (const child of folder.children) {
         if (child instanceof TFolder && !child.name.startsWith(".") && child.name.toLowerCase().normalize("NFC") !== config) {
-          if (await isUnlinked(app, child.path)) entries.push(`${child.path}/`);
-        } else if (child instanceof TFile && isVisibleNote(app, child) && await isUnlinked(app, child.path)) {
+          if (await isUnlinked(app, fs, child.path)) entries.push(`${child.path}/`);
+        } else if (child instanceof TFile && isVisibleNote(app, child) && await isUnlinked(app, fs, child.path)) {
           entries.push(child.path);
         }
       }
@@ -243,7 +261,7 @@ export function createVaultTools(app: App) {
     handler: async () => {
       const file = app.workspace.getActiveFile();
       if (!file || !isVisibleNote(app, file)) return "No vault note is open.";
-      await assertUnlinked(app, file.path);
+      await assertUnlinked(app, fs, file.path);
       return `Path: ${file.path}\n\n${truncate(await app.vault.cachedRead(file))}`;
     },
   });
@@ -262,7 +280,7 @@ export function createVaultTools(app: App) {
     handler: async (args) => {
       const path = notePath(app, args.path, true);
       const content = textArg(args.content, "content");
-      await assertUnlinked(app, path);
+      await assertUnlinked(app, fs, path);
       if (app.vault.getAbstractFileByPath(path)) throw new Error(`"${path}" already exists. Use vault_edit_note instead.`);
       await ensureFolder(app, path);
       await app.vault.create(path, content);
@@ -285,7 +303,7 @@ export function createVaultTools(app: App) {
       required: ["path"],
     },
     handler: async (args) => {
-      const file = await getNote(app, notePath(app, args.path));
+      const file = await getNote(app, fs, notePath(app, args.path));
       if (args.find !== undefined) {
         const find = textArg(args.find, "find");
         const replace = textArg(args.replace, "replace");
@@ -321,7 +339,7 @@ export function createVaultTools(app: App) {
     handler: async (args) => {
       const path = notePath(app, args.path, true);
       const content = textArg(args.content, "content");
-      await assertUnlinked(app, path);
+      await assertUnlinked(app, fs, path);
       const existing = app.vault.getAbstractFileByPath(path);
       if (existing instanceof TExternalFile) throw new Error("Only vault notes can be edited.");
       if (existing instanceof TFile) {

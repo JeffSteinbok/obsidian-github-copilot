@@ -244,3 +244,43 @@ describe("vault tools", () => {
     await expect(tool("vault_search")({ query: "x", limit: 1.5 })).rejects.toThrow(/integer/);
   });
 });
+
+it("uses vault-relative lstat and rejects a linked parent before reading any note", async () => {
+  const app = new App();
+  const lstat = vi.fn(async () => ({
+    isSymbolicLink: () => true,
+    isDirectory: () => false,
+    isFile: () => false,
+    nlink: 1,
+  }));
+  const read = createVaultTools(app, { lstat }).find((tool) => tool.name === "vault_read_note")!;
+  await expect(read.handler({ path: "Parent/Child/note.md" })).rejects.toThrow(/Linked or special/);
+  expect(lstat.mock.calls).toEqual([["Parent"]]);
+  expect(app.vault.cachedRead).not.toHaveBeenCalled();
+});
+
+it("requires a local adapter for the default filesystem", async () => {
+  const app = new App();
+  Object.assign(app.vault, { adapter: {} });
+  const read = createVaultTools(app).find((tool) => tool.name === "vault_read_note")!;
+  await expect(read.handler({ path: "note.md" })).rejects.toThrow(/local desktop vault/);
+});
+
+it("reads the active note only after validating its vault path and filesystem entry", async () => {
+  const app = new App();
+  const file = new TFile("note.md");
+  app.workspace.getActiveFile.mockReturnValue(file);
+  app.vault.cachedRead.mockResolvedValue("note text");
+  const lstat = vi.fn(async () => ({
+    isSymbolicLink: () => false,
+    isDirectory: () => false,
+    isFile: () => true,
+    nlink: 1,
+  }));
+  const active = createVaultTools(app, { lstat }).find((tool) => tool.name === "vault_active_note")!;
+  await expect(active.handler({})).resolves.toBe("Path: note.md\n\nnote text");
+  expect(lstat.mock.calls).toEqual([["note.md"]]);
+  app.workspace.getActiveFile.mockReturnValue(new TFile(".obsidian/note.md"));
+  await expect(active.handler({})).resolves.toBe("No vault note is open.");
+  expect(lstat).toHaveBeenCalledOnce();
+});
