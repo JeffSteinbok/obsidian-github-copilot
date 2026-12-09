@@ -32,6 +32,7 @@ export class FileSystemAdapter {
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 export const setIcon = vi.fn();
 export const addIcon = vi.fn();
+export const setTooltip = vi.fn();
 export const MarkdownRenderer = { render: vi.fn(async (_app: unknown, md: string, el: HTMLElement) => void (el.textContent = md)) };
 export class Notice {
   constructor(public message?: string) {}
@@ -66,6 +67,6 @@ export class App {
     process: vi.fn(),
     createFolder: vi.fn(),
   };
-  workspace = { getActiveFile: vi.fn(() => null), openLinkText: vi.fn() };
+  workspace = { getActiveFile: vi.fn(() => null), openLinkText: vi.fn(), on: vi.fn(() => ({})), offref: vi.fn() };
   metadataCache = { getFileCache: vi.fn(() => null) };
 }

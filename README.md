@@ -47,6 +47,7 @@ cd obsidian-github-copilot
 npm ci
 npm run lint
 npm test
+npm run test:coverage    # full source coverage and regression thresholds
 npm run build
 npm run test:sdk          # optional: real signed-in CLI, connects and lists models
 npm run test:sdk -- --send # also sends one synthetic prompt; may use Copilot credits

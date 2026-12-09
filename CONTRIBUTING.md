@@ -11,13 +11,15 @@ git clone https://github.com/JeffSteinbok/obsidian-github-copilot.git
 cd obsidian-github-copilot
 npm ci
 npm run lint
-npm test
+npm run test:coverage
 npm run build
 ```
 
 For manual testing, copy the built `main.js`, `manifest.json`, and `styles.css` into the plugin directory of a test vault, then enable or reload the plugin in Obsidian. Use a test vault rather than private notes when creating screenshots or sharing examples. `npm run dev` rebuilds `main.js` on source changes.
 
 `npm run test:sdk` optionally exercises a signed-in CLI; `npm run test:sdk -- --send` also sends a synthetic prompt and may use Copilot credits.
+
+Coverage includes all production source files, including untested files. The SDK host is also exercised in a child-process integration test with a mock SDK, but its child-process execution is not reflected in the V8 coverage percentages. CI enforces overall and critical-file coverage thresholds.
 
 ## Pull requests
 
