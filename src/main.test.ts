@@ -10,7 +10,7 @@ function setup(data: object | null, local: object | null = null, previousLocal: 
     saveLocalStorage: vi.fn(),
   };
   const plugin = Object.assign(new GitHubCopilotVaultPlugin(), {
-    app, manifest: { id: "github-copilot-vault-agent" },
+    app, manifest: { id: "github-copilot-vault" },
     loadData: vi.fn(async () => data),
     saveData: vi.fn(async (_data: object) => {}),
     registerView: vi.fn(),
@@ -21,8 +21,8 @@ function setup(data: object | null, local: object | null = null, previousLocal: 
   return { app, plugin };
 }
 
-const key = "github-copilot-vault-agent:executable-paths";
-const previousKey = "github-copilot-vault:executable-paths";
+const key = "github-copilot-vault:executable-paths";
+const previousKey = "github-copilot-vault-agent:executable-paths";
 
 it("migrates legacy executable overrides and removes them from synced settings", async () => {
   const paths = { cliPath: "/legacy/copilot", nodePath: "/legacy/node" };
@@ -34,7 +34,7 @@ it("migrates legacy executable overrides and removes them from synced settings",
   expect(plugin.settings).toMatchObject({ ...paths, model: "auto" });
 });
 
-it("prefers device overrides, including a cleared path, over legacy synced paths", async () => {
+it("prefers device overrides, including a cleared path, over 0.1.1 and synced paths", async () => {
   const local = { cliPath: "", nodePath: "/local/node" };
   const { app, plugin } = setup({ cliPath: "/legacy/copilot", nodePath: "/legacy/node" }, local, { cliPath: "/old/copilot", nodePath: "/old/node" });
   await plugin.onload();
@@ -59,7 +59,7 @@ it("writes executable path updates locally and omits both paths from subsequent 
   expect(saved).not.toHaveProperty("nodePath");
 });
 
-it("migrates device paths from the old plugin ID before using synced paths", async () => {
+it("migrates device paths from the 0.1.1 plugin ID before using synced paths", async () => {
   const previous = { cliPath: "", nodePath: "/old/node" };
   const { app, plugin } = setup({ cliPath: "/legacy/copilot" }, null, previous);
   await plugin.onload();

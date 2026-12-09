@@ -28,9 +28,10 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     const saved: unknown = await this.loadData();
     const { cliPath, nodePath, ...synced } = settingsRecord(saved);
     const local: unknown = this.app.loadLocalStorage(this.pathsStorageKey);
-    const previousLocal: unknown = local ?? this.app.loadLocalStorage("github-copilot-vault:executable-paths");
+    // Prefer paths under the current ID, then 0.1.1 device paths, then legacy synced paths.
+    const devicePaths: unknown = local ?? this.app.loadLocalStorage("github-copilot-vault-agent:executable-paths");
     const hasLegacyPaths = cliPath !== undefined || nodePath !== undefined;
-    const paths = executablePaths(previousLocal ?? { cliPath, nodePath });
+    const paths = executablePaths(devicePaths ?? { cliPath, nodePath });
     this.settings = { ...DEFAULT_SETTINGS, ...synced, ...paths };
     if (local == null) this.app.saveLocalStorage(this.pathsStorageKey, paths);
     if (hasLegacyPaths) await this.saveData(synced);
