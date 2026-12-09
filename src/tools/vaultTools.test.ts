@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App, FileSystemAdapter, TExternalFile, TFile, TFolder } from "obsidian";
+import { App, FileSystemAdapter, TExternalFile, TFile, TFolder } from "../__mocks__/obsidian";
 import { createVaultTools, safeVaultPath, searchVault } from "./vaultTools";
 
 describe("safeVaultPath", () => {
@@ -23,6 +23,7 @@ describe("vault_edit_note", () => {
     app.vault.getFileByPath.mockReturnValue(file);
     let result = text;
     app.vault.process.mockImplementation(async (_f: TFile, fn: (t: string) => string) => (result = fn(result)));
+    app.vault.modify.mockImplementation(async (_file: TFile, content: string) => { result = content; });
     const edit = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_edit_note")!;
     return { edit, get: () => result };
   };
@@ -34,12 +35,49 @@ describe("vault_edit_note", () => {
     expect(get()).toBe("one 2 three");
   });
 
-  it("requires the explicit full-replacement form when a passage covers the whole note", async () => {
-    const { edit, get } = setup("whole note");
-    await expect(edit.handler({ path: "a.md", find: "whole note", replace: "new" }))
+  it.each([
+    ["whole note", "whole note"],
+    ["\nwhole note", "whole note"],
+    ["  whole note", "whole note"],
+    ["\uFEFFwhole note", "whole note"],
+    ["whole note", "\uFEFFwhole note"],
+    ["line one\r\nline two", "line one\nline two"],
+    ["line one\rline two", "line one\nline two"],
+    ["Cafe\u0301", "Café"],
+    ["Café", "Cafe\u0301"],
+    ["whole note\n", "whole note"],
+    ["whole note  \t\r\n", "whole note "],
+    ["whole note", "whole note\n"],
+  ])("requires approval when %j is covered by %j after normalization", async (text, find) => {
+    const { edit, get } = setup(text);
+    await expect(edit.handler({ path: "a.md", find, replace: "new" }))
       .rejects.toThrow(/Full replacements require approval/);
-    expect(get()).toBe("whole note");
+    expect(get()).toBe(text);
     await expect(edit.handler({ path: "a.md", content: "new" })).resolves.toBe("Replaced content of a.md");
+    expect(get()).toBe("new");
+  });
+
+  it.each([90, 91])("requires approval when a passage covers %i%% of the normalized note", async (length) => {
+    const note = `\uFEFF\r\n  ${"x".repeat(length)}${"y".repeat(100 - length)}  \r\n`;
+    const { edit, get } = setup(note);
+    await expect(edit.handler({ path: "a.md", find: "x".repeat(length), replace: "new" }))
+      .rejects.toThrow(/Full replacements require approval/);
+    expect(get()).toBe(note);
+  });
+
+  it("allows an exact passage just below the threshold and preserves the rest verbatim", async () => {
+    const { edit, get } = setup(`\uFEFF\r\n${"x".repeat(89)}${"y".repeat(11)} \r\n`);
+    await expect(edit.handler({ path: "a.md", find: "x".repeat(89), replace: "new" })).resolves.toMatch(/^Edited a.md/);
+    expect(get()).toBe(`\uFEFF\r\nnew${"y".repeat(11)} \r\n`);
+  });
+
+  it.each([
+    { find: "", replace: "new" },
+    { find: "one", replace: "new", content: "other" },
+  ])("rejects invalid targeted edit %j without changing the note", async (args) => {
+    const { edit, get } = setup("one two");
+    await expect(edit.handler({ path: "a.md", ...args })).rejects.toThrow(/either a non-empty find/);
+    expect(get()).toBe("one two");
   });
 
   it("reports the 60,000-character limit on previous content", async () => {
@@ -53,6 +91,7 @@ describe("vault_edit_note", () => {
     const { edit, get } = setup("x x");
     await expect(edit.handler({ path: "a.md", find: "x", replace: "y" })).rejects.toThrow(/more than once/);
     await expect(edit.handler({ path: "a.md", find: "z", replace: "y" })).rejects.toThrow(/not found/);
+    await expect(edit.handler({ path: "a.md", find: "missing long text", replace: "y" })).rejects.toThrow(/not found/);
     expect(get()).toBe("x x");
   });
 
@@ -79,6 +118,28 @@ describe("vault_search", () => {
     expect(JSON.parse(result)).toEqual([
       expect.objectContaining({ path: "matching.md", snippet: expect.stringContaining("Alpha appears first") }),
     ]);
+  });
+
+  it("ranks path matches above metadata and breaks equal scores by path", async () => {
+    const app = new App();
+    app.vault.getMarkdownFiles.mockReturnValue([
+      new TFile("z-heading.md"), new TFile("c.md"), new TFile("alpha.md"), new TFile("b.md"), new TFile("a.md"),
+    ]);
+    const position = { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 6, offset: 6 } };
+    app.metadataCache.getFileCache
+      .mockReturnValueOnce({ headings: [{ heading: "Alpha", level: 1, position }] })
+      .mockReturnValueOnce({ frontmatter: { aliases: ["Alpha", 123], position } })
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce({ tags: [{ tag: "#Alpha", position }] })
+      .mockReturnValueOnce({ frontmatter: { aliases: "Alpha", position } });
+    const search = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_search")!;
+    expect(JSON.parse(await search.handler({ query: "alpha", limit: 4 }))).toEqual([
+      { path: "alpha.md", score: 3 },
+      { path: "a.md", score: 2 },
+      { path: "b.md", score: 2 },
+      { path: "c.md", score: 2 },
+    ]);
+    expect(app.vault.cachedRead).not.toHaveBeenCalled();
   });
 
   it("checks a shared folder once and only checks ranked candidates when metadata fills the result", async () => {
@@ -165,6 +226,32 @@ describe("vault path safety", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  it("rejects reads and writes through a hard-linked note", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gcv-vault-hardlink-"));
+    try {
+      const vault = join(directory, "vault");
+      const original = join(directory, "outside.md");
+      await mkdir(vault);
+      await writeFile(original, "private note");
+      await link(original, join(vault, "linked.md"));
+
+      const app = new App();
+      app.vault.adapter = new FileSystemAdapter(vault);
+      app.vault.getFileByPath.mockReturnValue(new TFile("linked.md"));
+      const tools = createVaultTools(app as unknown as import("obsidian").App);
+      const read = tools.find((tool) => tool.name === "vault_read_note")!;
+      const edit = tools.find((tool) => tool.name === "vault_edit_note")!;
+
+      await expect(read.handler({ path: "linked.md" })).rejects.toThrow(/Linked or special files/);
+      await expect(edit.handler({ path: "linked.md", content: "changed" })).rejects.toThrow(/Linked or special files/);
+      expect(app.vault.cachedRead).not.toHaveBeenCalled();
+      expect(app.vault.modify).not.toHaveBeenCalled();
+      expect(await readFile(original, "utf8")).toBe("private note");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });
 
 describe("vault tools", () => {
@@ -253,7 +340,7 @@ it("uses vault-relative lstat and rejects a linked parent before reading any not
     isFile: () => false,
     nlink: 1,
   }));
-  const read = createVaultTools(app, { lstat }).find((tool) => tool.name === "vault_read_note")!;
+  const read = createVaultTools(app as unknown as import("obsidian").App, { lstat }).find((tool) => tool.name === "vault_read_note")!;
   await expect(read.handler({ path: "Parent/Child/note.md" })).rejects.toThrow(/Linked or special/);
   expect(lstat.mock.calls).toEqual([["Parent"]]);
   expect(app.vault.cachedRead).not.toHaveBeenCalled();
@@ -262,7 +349,7 @@ it("uses vault-relative lstat and rejects a linked parent before reading any not
 it("requires a local adapter for the default filesystem", async () => {
   const app = new App();
   Object.assign(app.vault, { adapter: {} });
-  const read = createVaultTools(app).find((tool) => tool.name === "vault_read_note")!;
+  const read = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_read_note")!;
   await expect(read.handler({ path: "note.md" })).rejects.toThrow(/local desktop vault/);
 });
 
@@ -277,7 +364,7 @@ it("reads the active note only after validating its vault path and filesystem en
     isFile: () => true,
     nlink: 1,
   }));
-  const active = createVaultTools(app, { lstat }).find((tool) => tool.name === "vault_active_note")!;
+  const active = createVaultTools(app as unknown as import("obsidian").App, { lstat }).find((tool) => tool.name === "vault_active_note")!;
   await expect(active.handler({})).resolves.toBe("Path: note.md\n\nnote text");
   expect(lstat.mock.calls).toEqual([["note.md"]]);
   app.workspace.getActiveFile.mockReturnValue(new TFile(".obsidian/note.md"));

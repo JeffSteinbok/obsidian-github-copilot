@@ -1,4 +1,4 @@
-import type { Workspace } from "obsidian";
+import type { App, PluginManifest, Workspace } from "obsidian";
 import GitHubCopilotVaultPlugin, { ensureChatLeaf } from "./main";
 import { VIEW_TYPE_COPILOT_VAULT } from "./types/settings";
 
@@ -11,8 +11,9 @@ function setup(data: object | null, local: object | null = null, previousLocal: 
     }),
     saveLocalStorage: vi.fn(),
   };
-  const plugin = Object.assign(new GitHubCopilotVaultPlugin(), {
-    app, manifest: { id: "github-copilot-vault" },
+  const manifest = { id: "github-copilot-vault", version: "0.1.3" } as PluginManifest;
+  const plugin = Object.assign(new GitHubCopilotVaultPlugin(app as unknown as App, manifest), {
+    app, manifest,
     loadData: vi.fn(async () => data),
     saveData: vi.fn(async (_data: object) => {}),
     registerView: vi.fn(),
@@ -123,4 +124,22 @@ it("reveals an existing chat leaf or configures a new one before revealing it", 
   expect(leaf.setViewState).toHaveBeenCalledBefore(workspace.revealLeaf);
   await expect(open()).resolves.toBeNull();
   expect(workspace.revealLeaf).toHaveBeenCalledOnce();
+});
+
+it("reveals the view before starting a new chat and disposes the service on unload", async () => {
+  const { plugin } = setup(null);
+  await plugin.onload();
+  const reveal = Promise.withResolvers<void>();
+  const activate = vi.spyOn(plugin, "activateView").mockReturnValue(reveal.promise);
+  const freshChat = vi.spyOn(plugin.service, "newChat").mockResolvedValue();
+  const dispose = vi.spyOn(plugin.service, "dispose").mockResolvedValue();
+  const command = plugin.addCommand.mock.calls.find(([item]) => item.id === "new-chat")![0];
+  const running = command.callback();
+  expect(activate).toHaveBeenCalledOnce();
+  expect(freshChat).not.toHaveBeenCalled();
+  reveal.resolve();
+  await running;
+  expect(freshChat).toHaveBeenCalledOnce();
+  plugin.onunload();
+  expect(dispose).toHaveBeenCalledOnce();
 });

@@ -1,3 +1,4 @@
+import type { SessionEvent } from "@microsoft/copilot-sdk";
 import { App } from "obsidian";
 import { createChatStore } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
@@ -7,18 +8,20 @@ import { Logger } from "./logger";
 const make = (settings = DEFAULT_SETTINGS) => {
   const store = createChatStore({ model: "" });
   const service = new CopilotService(new App(), store, () => settings, new Logger(() => "off"));
-  store.setState({ busy: true, messages: [{ id: "a", role: "assistant", content: "", toolCalls: [], streaming: true }] as any });
+  store.setState({ busy: true, messages: [{ id: "a", role: "assistant", content: "", toolCalls: [], streaming: true }] });
   return { store, service };
 };
+
+const eventBase = { id: "event", timestamp: "2026-01-01T00:00:00Z", parentId: null, ephemeral: true } satisfies Partial<SessionEvent>;
 
 describe("CopilotService.onEvent", () => {
   it("streams root deltas, ignores Fusion review chatter, and ends on idle", () => {
     const { store, service } = make();
-    service.onEvent({ type: "assistant.message_delta", data: { messageId: "m", deltaContent: "Hel" } });
-    service.onEvent({ type: "assistant.message_delta", data: { messageId: "r", deltaContent: "critique", fusion: { conversationScope: "review" } } });
-    service.onEvent({ type: "assistant.message_delta", data: { messageId: "m", deltaContent: "lo" } });
+    service.onEvent({ ...eventBase, type: "assistant.message_delta", data: { messageId: "m", deltaContent: "Hel" } });
+    service.onEvent({ ...eventBase, type: "assistant.message_delta", data: { messageId: "r", deltaContent: "critique", fusion: { conversationScope: "review", fusionId: "fusion", pattern: "test", policy: "test", syntheticModel: "test" } } });
+    service.onEvent({ ...eventBase, type: "assistant.message_delta", data: { messageId: "m", deltaContent: "lo" } });
     expect(store.getState().messages.at(-1)?.content).toBe("Hello");
-    service.onEvent({ type: "session.idle" });
+    service.onEvent({ ...eventBase, type: "session.idle", data: {} });
     expect(store.getState().busy).toBe(false);
     expect(store.getState().messages.at(-1)?.streaming).toBe(false);
   });
@@ -41,9 +44,9 @@ describe("CopilotService.onEvent", () => {
 
   it("tracks tool calls and hides report_intent", () => {
     const { store, service } = make();
-    service.onEvent({ type: "tool.execution_start", data: { toolCallId: "i", toolName: "report_intent" } });
-    service.onEvent({ type: "tool.execution_start", data: { toolCallId: "t", toolName: "vault_search", arguments: { query: "x" } } });
-    service.onEvent({ type: "tool.execution_complete", data: { toolCallId: "t", success: true, result: { content: "ok" } } });
+    service.onEvent({ ...eventBase, type: "tool.execution_start", data: { toolCallId: "i", toolName: "report_intent" } });
+    service.onEvent({ ...eventBase, type: "tool.execution_start", data: { toolCallId: "t", toolName: "vault_search", arguments: { query: "x" } } });
+    service.onEvent({ ...eventBase, type: "tool.execution_complete", data: { toolCallId: "t", success: true, result: { content: "ok" } } });
     const calls = store.getState().messages.at(-1)?.toolCalls ?? [];
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ name: "vault_search", status: "done", result: "ok" });
