@@ -1,5 +1,5 @@
 import type { WorkspaceLeaf } from "obsidian";
-import { act, screen } from "@testing-library/react";
+import { screen } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { App } from "../__mocks__/obsidian";
 import type { PluginContextValue } from "../components/context";
@@ -16,7 +16,7 @@ it("mounts a connected chat in the view and removes its UI on close", async () =
   };
   const context = {
     app: new App(), store, service, settings: () => DEFAULT_SETTINGS,
-  } as unknown as Omit<PluginContextValue, "component">;
+  } as unknown as PluginContextValue;
   const view = new ChatView({} as WorkspaceLeaf, context);
   const container = Object.assign(document.createElement("div"), {
     empty(this: HTMLElement) { this.replaceChildren(); },
@@ -30,16 +30,18 @@ it("mounts a connected chat in the view and removes its UI on close", async () =
     expect(view.getViewType()).toBe(VIEW_TYPE_COPILOT_VAULT);
     expect(view.getDisplayText()).toBe("GitHub Copilot Vault Agent");
     expect(view.getIcon()).toBe(COPILOT_ICON);
-    await act(() => view.onOpen());
+    view.load();
+    await view.onOpen();
     expect(container).toHaveClass("gcv-root");
     expect(screen.queryByText("Old content")).toBeNull();
     const user = userEvent.setup();
     await user.type(screen.getByRole("textbox"), "Question{Enter}");
     expect(service.send).toHaveBeenCalledWith("Question", { includeActiveNote: true });
-    await act(() => view.onClose());
+    await view.onClose();
     expect(container).toBeEmptyDOMElement();
   } finally {
-    await act(() => view.onClose());
+    await view.onClose();
+    view.unload();
     view.containerEl.remove();
   }
 });

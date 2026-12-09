@@ -83,8 +83,8 @@ test("the inventory approves the disclosed uses in production source", () => {
   const found = fileNames.flatMap((filename) => findBehaviour(program.getSourceFile(filename), checker, process.cwd()));
   assert.ok(found.every(({ approved }) => approved));
   assert.deepEqual([...new Set(found.map(({ path, description }) => `${path}: ${description.split(" — ")[0]}`))].sort(), [
-    "src/components/ErrorCallout.tsx: clipboard",
-    "src/components/MessageBubble.tsx: clipboard",
+    "src/components/ErrorCallout.ts: clipboard",
+    "src/components/MessageBubble.ts: clipboard",
     "src/services/SdkBridge.ts: child_process",
     "src/services/SdkBridge.ts: fs",
     "src/services/cliPath.ts: fs",

@@ -1,15 +1,19 @@
-import { act, render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/dom";
+import { cleanup, mount } from "../__mocks__/mount";
+
+afterEach(cleanup);
 import { ThinkingIndicator } from "./ThinkingIndicator";
 
 it("keeps counting when the turn's status changes and stops on unmount", () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   try {
-    const { rerender, unmount } = render(<ThinkingIndicator status="Connecting" />);
+    const { component, unmount } = mount((parent) => new ThinkingIndicator(parent));
+    component.update("Connecting");
     expect(screen.getByRole("timer", { name: "Connecting" })).toHaveTextContent("0s");
 
-    act(() => vi.advanceTimersByTime(1000));
-    rerender(<ThinkingIndicator status="Thinking" />);
-    act(() => vi.advanceTimersByTime(1000));
+    vi.advanceTimersByTime(1000);
+    component.update("Thinking");
+    vi.advanceTimersByTime(1000);
     expect(screen.getByRole("timer", { name: "Thinking" })).toHaveTextContent("2s");
 
     unmount();

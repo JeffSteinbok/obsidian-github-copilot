@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/dom";
+import { cleanup, mount } from "../__mocks__/mount";
+import { installObsidianDom } from "../__mocks__/setup";
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "./ChatInput";
 import { ModelPicker } from "./ModelPicker";
@@ -10,7 +12,8 @@ describe("chat input", () => {
   it("sends a message on Enter and retains Shift+Enter as a newline", async () => {
     const user = userEvent.setup();
     const onSend = vi.fn().mockResolvedValue(true);
-    render(<ChatInput busy={false} placeholder="Message" onSend={onSend} onStop={vi.fn()} />);
+    const { component } = mount((parent) => new ChatInput(parent, onSend, vi.fn()));
+    component.update(false, false, "Message");
     const input = screen.getByRole("textbox", { name: "Message Copilot" });
 
     await user.type(input, "First{Shift>}{Enter}{/Shift}Second");
@@ -24,10 +27,12 @@ describe("chat input", () => {
     const user = userEvent.setup();
     const onSend = vi.fn().mockResolvedValue(true);
     const onStop = vi.fn();
-    const { rerender } = render(<ChatInput busy={false} disabled placeholder="Offline" onSend={onSend} onStop={onStop} />);
+    const { component } = mount((parent) => new ChatInput(parent, onSend, onStop));
+    component.update(false, true, "Offline");
     expect(screen.getByRole("textbox")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    rerender(<ChatInput busy placeholder="Message" onSend={onSend} onStop={onStop} draft={{ text: "Draft", nonce: 1 }} />);
+    component.update(true, false, "Message");
+    component.setDraft("Draft");
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(onStop).toHaveBeenCalledOnce();
     await user.keyboard("{Enter}");
@@ -45,7 +50,8 @@ describe("model picker", () => {
   it("filters and selects a model", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<ModelPicker options={options} value="" onChange={onChange} />);
+    const { component } = mount((parent) => new ModelPicker(parent, onChange));
+    component.update(options, "", false);
     await user.click(screen.getByRole("button", { name: /default model/i }));
     await user.type(screen.getByPlaceholderText("Search models"), "example");
     expect(screen.queryByRole("option", { name: /high/i })).not.toBeInTheDocument();
@@ -58,10 +64,11 @@ describe("model picker", () => {
     const iframe = document.body.appendChild(document.createElement("iframe"));
     try {
       const doc = iframe.contentDocument!;
-      const { getByRole } = render(<ModelPicker options={options} value="" onChange={vi.fn()} />, {
-        container: doc.body.appendChild(doc.createElement("div")),
-      });
-      fireEvent.click(getByRole("button"));
+      installObsidianDom(iframe.contentWindow as Window & typeof globalThis);
+      const container = doc.body.appendChild(doc.createElement("div"));
+      const { component } = mount((parent) => new ModelPicker(parent, vi.fn()), container);
+      component.update(options, "", false);
+      fireEvent.click(within(container).getByRole("button"));
       expect(doc.querySelector('[role="listbox"]')).toBeInTheDocument();
       expect(screen.queryByRole("listbox")).toBeNull();
       fireEvent.mouseDown(doc.body);
@@ -75,7 +82,8 @@ describe("model picker", () => {
   it("closes on Escape without selecting", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<ModelPicker options={options} value="" onChange={onChange} />);
+    const { component } = mount((parent) => new ModelPicker(parent, onChange));
+    component.update(options, "", false);
     await user.click(screen.getByRole("button", { name: /default model/i }));
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
@@ -88,13 +96,42 @@ describe("permission prompt", () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
     const prompt = { id: "p", title: "Edit note", kind: "custom-tool", detail: "notes/a.md" };
-    const { rerender } = render(<PermissionPrompt prompt={prompt} onDecide={onDecide} />);
+    const { unmount } = mount((parent) => new PermissionPrompt(parent, prompt, onDecide));
     expect(screen.getByText("notes/a.md")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow for this chat" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Deny" }));
     expect(onDecide).toHaveBeenCalledWith("deny");
-    rerender(<PermissionPrompt prompt={{ ...prompt, sessionKey: "tool:vault_edit_note" }} onDecide={onDecide} />);
+    unmount();
+    mount((parent) => new PermissionPrompt(parent, { ...prompt, sessionKey: "tool:vault_edit_note" }, onDecide));
     await user.click(screen.getByRole("button", { name: "Allow for this chat" }));
     expect(onDecide).toHaveBeenCalledWith("session");
   });
+});
+
+it("shows selected Fusion models, their badges, and an empty search before restoring the default", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { component, unmount } = mount((parent) => new ModelPicker(parent, onChange));
+  component.update([
+    { value: "auto", label: "Auto", group: "auto", description: "Automatic selection" },
+    { value: "fusion:high", label: "Copilot Fusion · High", group: "fusion", badge: "Premium requests" },
+    { value: "ungrouped", label: "Ungrouped", group: "model" },
+  ], "fusion:high", false);
+  const trigger = screen.getByRole("button", { name: /copilot fusion/i });
+  expect(trigger).toHaveClass("gcv-chip--fusion");
+  await user.click(trigger);
+  expect(screen.getByRole("option", { name: /high/i })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByTitle("Premium requests")).toBeVisible();
+  expect(screen.getByText("Automatic selection")).toBeVisible();
+  expect(screen.getByText("Models")).toBeVisible();
+  const search = screen.getByPlaceholderText("Search models");
+  await user.type(search, "missing");
+  expect(screen.getByText("No models match “missing”.")).toBeVisible();
+  await user.clear(search);
+  await user.click(screen.getByRole("option", { name: /use copilot's default model/i }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("");
+  await user.click(trigger);
+  expect(screen.getByRole("listbox")).toBeVisible();
+  unmount();
+  expect(screen.queryByRole("listbox")).toBeNull();
 });

@@ -3,7 +3,6 @@ import process from "node:process";
 import { builtinModules } from "node:module";
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { reactDomNoScripts } from "./scripts/react-dom-no-scripts.mjs";
 
 const prod = process.argv[2] === "production";
 
@@ -33,7 +32,7 @@ const context = await esbuild.context({
   minify: prod,
   treeShaking: true,
   outfile: "main.js",
-  plugins: [reactDomNoScripts, {
+  plugins: [{
     name: "embed-sdk-host",
     setup(build) {
       build.onLoad({ filter: /[/\\]SdkBridge\.ts$/ }, async ({ path }) => {

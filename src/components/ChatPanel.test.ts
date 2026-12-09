@@ -1,11 +1,12 @@
-import { App, Component, TFile } from "../__mocks__/obsidian";
-import { cleanup, render, screen } from "@testing-library/react";
+import { App, TFile } from "../__mocks__/obsidian";
+import { screen } from "@testing-library/dom";
+import { cleanup, mount } from "../__mocks__/mount";
 import userEvent from "@testing-library/user-event";
 import { classifyError, failure } from "../services/errors";
-import { createChatStore } from "../store/chatStore";
+import { createChatStore, type ChatMessage } from "../store/chatStore";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { ChatPanel } from "./ChatPanel";
-import { PluginContext, type PluginContextValue } from "./context";
+import { type PluginContextValue } from "./context";
 
 afterEach(cleanup);
 
@@ -15,10 +16,10 @@ function setup() {
   const store = createChatStore({ connection: "ready", models: [{ value: "auto", label: "Auto", group: "auto" }] });
   const service = { send: vi.fn().mockResolvedValue(true), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
   const context = {
-    app, store, service, pluginVersion: "0.1.1", component: new Component(), settings: () => DEFAULT_SETTINGS,
+    app, store, service, pluginVersion: "0.1.1", settings: () => DEFAULT_SETTINGS,
     updateSettings: vi.fn(async () => {}), openSettings: vi.fn(),
   } as unknown as PluginContextValue;
-  const view = render(<PluginContext.Provider value={context}><ChatPanel /></PluginContext.Provider>);
+  const view = mount((container) => new ChatPanel(container, context));
   return { app, store, service, view, context };
 }
 
@@ -83,7 +84,7 @@ it("shows incomplete responses and provides a private bug report link", async ()
     ],
   });
   expect(await screen.findByText("Incomplete")).toBeVisible();
-  const report = screen.getByRole<HTMLAnchorElement>("link", { name: "Report a bug" });
+  const report = screen.getByRole("link", { name: "Report a bug" }) as HTMLAnchorElement;
   expect(new URL(report.href).searchParams.get("error-kind")).toBe("unknown");
   expect(report.href).not.toMatch(/private|secret|Partial/);
   expect(screen.queryByText(/private|secret/)).toBeNull();
@@ -135,4 +136,96 @@ it("keeps the draft in the composer when automatic reconnect fails", async () =>
   await user.click(await screen.findByRole("button", { name: "Send" }));
   expect(service.send).toHaveBeenLastCalledWith("Keep my draft", { includeActiveNote: true });
   expect(input).toHaveValue("");
+});
+
+it("updates only changed chat rows through tool and markdown streaming, then clears the turn", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  const userMessage = { id: "u", role: "user", content: "Question", toolCalls: [] } as const;
+  const tool = { id: "t", name: "vault_search", status: "running", args: { query: "work" } } as const;
+  const assistant: ChatMessage = { id: "a", role: "assistant", content: "", reasoning: "Looking up", streaming: true, toolCalls: [tool] };
+  const settings = screen.getByRole("button", { name: "Settings" });
+  const welcome = screen.getByRole("heading");
+  store.setState({ busy: true, messages: [{ ...userMessage, toolCalls: [] }, assistant] });
+  const userRow = screen.getByText("Question");
+  const reasoning = screen.getByText("Reasoning");
+  const toolSummary = screen.getByText("Searched vault · work");
+  const toolDetails = toolSummary.closest("details");
+  const timer = screen.getByRole("timer", { name: "Working…" });
+  await user.click(reasoning);
+  await user.click(toolSummary);
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  expect(service.stop).toHaveBeenCalledOnce();
+  expect(welcome).not.toBeInTheDocument();
+
+  const error = classifyError(failure("network"), "turn");
+  const finishedTool = { ...tool, status: "failed", error, result: "Search unavailable" } as const;
+  store.setState({ messages: [store.getState().messages[0], {
+    ...assistant, reasoning: "Lookup finished", content: "Partial", status: "Responding", toolCalls: [finishedTool],
+  }] });
+  expect(screen.getByText("Question")).toBe(userRow);
+  expect(screen.getByText("Reasoning")).toBe(reasoning);
+  expect(screen.getByText("Lookup finished")).toBeVisible();
+  expect(screen.getByText("Searched vault · work")).toBe(toolSummary);
+  expect(screen.getByText("Search unavailable").closest("details")).toBe(toolDetails);
+  expect(screen.getByText("Search unavailable")).toBeVisible();
+  expect(screen.getByRole("timer", { name: "Responding" })).toBe(timer);
+  expect(screen.getByRole("button", { name: "Settings" })).toBe(settings);
+
+  store.setState({ busy: false, messages: [store.getState().messages[0], {
+    ...assistant, reasoning: undefined, toolCalls: [], content: "Final **answer**", streaming: false, model: "Example",
+  }] });
+  expect(screen.getByText("answer")).toBeVisible();
+  expect(screen.getByText("Example")).toBeVisible();
+  expect(timer).not.toBeInTheDocument();
+  expect(toolDetails).not.toBeInTheDocument();
+  expect(reasoning).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(service.newChat).toHaveBeenCalledOnce();
+  store.setState({ messages: [] });
+  expect(screen.getByRole("heading")).toHaveTextContent("How can I help with your vault?");
+  expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
+});
+
+it("places connection, stall, and permission notices around the messages and removes each independently", async () => {
+  const user = userEvent.setup();
+  const { app, context, store, service } = setup();
+  const workspaceListener = app.workspace.on.mock.calls[0][1];
+  workspaceListener(null);
+  expect(screen.getByRole("button", { name: "No note open" })).toBeVisible();
+  workspaceListener(new TFile("notes/Next.md"));
+  expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(context.openSettings).toHaveBeenCalledOnce();
+
+  const stalled = { ...classifyError(failure("network"), "turn"), actions: ["stop", "new-chat"] as const };
+  const permission = { id: "p", title: "Edit note", kind: "custom-tool" };
+  store.setState({ connection: "starting", permission });
+  expect(screen.getByText("Starting Copilot…")).toBeVisible();
+  expect(screen.getByRole("button", { name: /summarize the note/i })).toBeDisabled();
+  const prompt = screen.getByRole("alertdialog");
+  store.setState({ stalled: { ...stalled, actions: [...stalled.actions] }, messages: [
+    { id: "x", role: "notice", content: "A plain notice", toolCalls: [] },
+    { id: "y", role: "error", content: "A plain error", toolCalls: [] },
+  ] });
+  const scroller = prompt.parentElement!;
+  expect(Array.from(scroller.children)).toEqual([
+    screen.getByText("A plain notice").parentElement,
+    screen.getByText("A plain error").parentElement,
+    screen.getByRole("status"),
+    prompt,
+  ]);
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  expect(service.stop).toHaveBeenCalledOnce();
+  store.setState({ connection: "ready", stalled: undefined, permission: undefined, messages: [
+    { id: "y", role: "error", content: "Updated error", toolCalls: [] },
+    { id: "x", role: "user", content: "Replacement row", toolCalls: [] },
+  ] });
+  expect(screen.getByText("Updated error").parentElement).toBe(scroller.firstElementChild);
+  expect(screen.getByText("Replacement row")).toBe(scroller.lastElementChild);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(prompt).not.toBeInTheDocument();
+  expect(screen.queryByText("Starting Copilot…")).toBeNull();
 });

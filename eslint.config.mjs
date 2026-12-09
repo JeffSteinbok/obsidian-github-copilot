@@ -3,14 +3,14 @@ import obsidianmd from "eslint-plugin-obsidianmd";
 import { behaviourRule } from "./scripts/behaviour-inventory.mjs";
 
 export default defineConfig([
-  globalIgnores(["**/*.test.ts", "**/*.test.tsx", "src/__mocks__/"]),
+  globalIgnores(["**/*.test.ts", "src/__mocks__/"]),
   ...obsidianmd.configs.recommended,
   {
-    files: ["**/*.ts", "**/*.tsx"],
+    files: ["**/*.ts"],
     languageOptions: { parserOptions: { projectService: true } },
   },
   {
-    files: ["src/**/*.{ts,tsx}"],
+    files: ["src/**/*.ts"],
     plugins: { local: { rules: { "disclosed-behaviour": behaviourRule } } },
     rules: {
       "local/disclosed-behaviour": "error",

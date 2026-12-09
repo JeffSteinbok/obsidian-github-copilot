@@ -5,12 +5,12 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.ts"],
     setupFiles: ["src/__mocks__/setup.ts"],
     coverage: {
       provider: "v8",
-      include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/__mocks__/**"],
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/__mocks__/**"],
       reporter: ["text", "json-summary"],
       thresholds: {
         statements: 92,
@@ -22,7 +22,7 @@ export default defineConfig({
         "src/services/SdkBridge.ts": { lines: 94, branches: 80 },
         "src/services/jsonLines.ts": { lines: 99, branches: 99 },
         "src/services/sdkHost.ts": { lines: 83, branches: 69 },
-        "src/components/Markdown.tsx": { lines: 99, branches: 80 },
+        "src/components/Markdown.ts": { lines: 99, branches: 80 },
       },
     },
   },

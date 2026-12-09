@@ -10,8 +10,8 @@ const disclosures = {
 };
 
 const allowed = {
-  "src/components/ErrorCallout.tsx": ["clipboard"],
-  "src/components/MessageBubble.tsx": ["clipboard"],
+  "src/components/ErrorCallout.ts": ["clipboard"],
+  "src/components/MessageBubble.ts": ["clipboard"],
   "src/services/cliPath.ts": ["fs"],
   "src/services/logger.ts": ["fs"],
   "src/services/SdkBridge.ts": ["fs", "child_process"],
