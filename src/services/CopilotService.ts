@@ -98,14 +98,14 @@ export class CopilotService {
     if (!cliPath) {
       throw new Error(
         settings.cliPath
-          ? `Copilot CLI not found at "${settings.cliPath}". Fix the path in Settings → GitHub Copilot.`
-          : "Couldn't find the GitHub Copilot CLI. Install it (https://gh.io/copilot-cli) or set its path in Settings → GitHub Copilot.",
+          ? `Copilot CLI not found at "${settings.cliPath}". Fix the path in Settings → GitHub Copilot Vault Agent.`
+          : "Couldn't find the GitHub Copilot CLI. Install it (https://gh.io/copilot-cli) or set its path in Settings → GitHub Copilot Vault Agent.",
       );
     }
 
     const nodePath = resolveNodePath(settings.nodePath);
     if (!nodePath) {
-      throw new Error("Standalone Node.js was not found. Install Node.js 22.12 or newer or set its full path in Settings → GitHub Copilot → Node.js path.");
+      throw new Error("Standalone Node.js was not found. Install Node.js 22.12 or newer or set its full path in Settings → GitHub Copilot Vault Agent → Node.js path.");
     }
 
     const tools = new Map(createVaultTools(this.app).map(({ name, handler }) => [name, handler]));
@@ -227,7 +227,7 @@ export class CopilotService {
     const { busy, connection } = this.store.getState();
     if (!text || busy || this.newChatPromise) return;
     if (connection !== "ready") {
-      chatActions.addMessage(this.store, { role: "notice", content: "Wait for Copilot to connect before sending a message." });
+      chatActions.addMessage(this.store, { role: "notice", content: "Wait for the Copilot CLI to connect before sending a message." });
       return;
     }
     chatActions.addMessage(this.store, { role: "user", content: text });

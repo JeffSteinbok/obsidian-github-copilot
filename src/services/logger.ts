@@ -10,10 +10,10 @@ const MAX_BYTES = 1024 * 1024;
 
 export function logDirectory(): string {
   const home = homedir();
-  if (process.platform === "darwin") return join(home, "Library", "Logs", "GitHub Copilot for Obsidian");
+  if (process.platform === "darwin") return join(home, "Library", "Logs", "GitHub Copilot Vault Agent");
   const base = process.platform === "win32" ? process.env.LOCALAPPDATA : process.env.XDG_STATE_HOME;
   return join(base && isAbsolute(base) ? base : join(home, process.platform === "win32" ? "AppData/Local" : ".local/state"),
-    "github-copilot-obsidian", "logs");
+    "github-copilot-vault-agent", "logs");
 }
 
 /** Log fixed event names and allowlisted metadata only, never SDK error messages or tool data. */
@@ -27,7 +27,7 @@ export class Logger {
     if (LOG_LEVELS.indexOf(level) > LOG_LEVELS.indexOf(configuredLevel)) return;
     const line = JSON.stringify({ time: new Date().toISOString(), level, event, ...fields });
     if (configuredLevel === "debug" || level === "error") {
-      console[level](`[GitHub Copilot] ${line}`);
+      console[level](`[GitHub Copilot Vault Agent] ${line}`);
     }
     if (Buffer.byteLength(line) + 1 > MAX_BYTES) return;
     try {
@@ -50,7 +50,7 @@ export class Logger {
       this.warned = false;
     } catch {
       if (configuredLevel === "debug" && !this.warned) {
-        console.warn("[GitHub Copilot] Could not write the local diagnostic log.");
+        console.warn("[GitHub Copilot Vault Agent] Could not write the local diagnostic log.");
         this.warned = true;
       }
     }

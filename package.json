@@ -1,8 +1,8 @@
 {
-  "name": "github-copilot-vault",
+  "name": "github-copilot-vault-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "GitHub Copilot for Obsidian: streaming chat, vault-native agent tools, and Copilot Fusion.",
+  "description": "An Obsidian sidebar for GitHub Copilot chat, vault tools, and Copilot Fusion.",
   "main": "main.js",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

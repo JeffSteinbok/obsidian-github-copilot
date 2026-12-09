@@ -1,0 +1,13 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+
+it.each([
+  ["release", "manifest.json"],
+  ["prerelease", "manifest-beta.json"],
+])("uses the %s manifest ID as the packaging folder name", (workflow, manifestFile) => {
+  const manifest = JSON.parse(readFileSync(new URL(`../${manifestFile}`, import.meta.url), "utf8"));
+  const config = readFileSync(new URL(`../.github/workflows/${workflow}.yml`, import.meta.url), "utf8");
+
+  expect(config.match(/^\s+PLUGIN_DIR: (\S+)$/m)?.[1]).toBe(manifest.id);
+  expect(config).toContain('cd "$RUNNER_TEMP/$PLUGIN_DIR"');
+});

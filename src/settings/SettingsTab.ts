@@ -23,7 +23,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           ? `Connected · Copilot CLI ${state.cliVersion ?? ""}${state.login ? ` · signed in as ${state.login}` : ""}`
           : state.connection === "error"
             ? `Not connected: ${state.connectionError ?? "unknown error"}`
-            : "Not connected yet. Open the Copilot panel to start.",
+            : "Not connected yet. Open the chat panel to start.",
     });
 
     new Setting(containerEl).setName("Connection").setHeading();

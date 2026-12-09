@@ -28,4 +28,4 @@ export const DEFAULT_SETTINGS: CopilotVaultSettings = {
   logLevel: "info",
 };
 
-export const VIEW_TYPE_COPILOT_VAULT = "github-copilot-vault-chat";
+export const VIEW_TYPE_COPILOT_VAULT = "github-copilot-vault-agent-chat";

@@ -18,7 +18,7 @@ export class ChatView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "Copilot";
+    return "GitHub Copilot Vault Agent";
   }
 
   getIcon(): string {

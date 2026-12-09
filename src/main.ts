@@ -30,7 +30,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
         }),
     );
 
-    this.addRibbonIcon(COPILOT_ICON, "Open Copilot", () => void this.activateView());
+    this.addRibbonIcon(COPILOT_ICON, "Open GitHub Copilot Vault Agent", () => void this.activateView());
     this.addCommand({ id: "open-chat", name: "Open chat", callback: () => void this.activateView() });
     this.addCommand({
       id: "new-chat",
@@ -42,7 +42,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     });
     this.addCommand({
       id: "ask-about-selection",
-      name: "Ask Copilot about selection",
+      name: "Ask about selection",
       editorCallback: async (editor) => {
         const selection = editor.getSelection();
         if (!selection.trim()) return;
