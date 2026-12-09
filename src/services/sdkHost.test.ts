@@ -19,6 +19,9 @@ exports.CopilotClient = class {
   async createSession(config) { return this.session(config); }
   async resumeSession(id, config) { return this.session(config, id); }
   session(config, id = "session-1") {
+    const expected = config.tools.definitions.map(({ name }) => "custom:" + name);
+    if (config.enableConfigDiscovery) expected.push("mcp:*");
+    if (JSON.stringify(config.tools.availableTools) !== JSON.stringify(expected)) throw Error("Unexpected tool allowlist");
     return {
       sessionId: id,
       setModel: async (_model, options) => { if (options?.fusionTier === "max") throw Error("tier unavailable"); },
@@ -137,6 +140,6 @@ it("relays actual SDK-host session, permission, tool, and event messages", async
 it("surfaces model configuration errors when opening a session", async () => {
   await host.call("connect", { cliPath: "fixture" });
   await expect(host.call("open", { model: "auto", fusionTier: "max" }, [])).rejects.toThrow(/tier unavailable/);
-  expect(await host.call("open", {}, [], "old-session")).toBe("old-session");
+  expect(await host.call("open", { enableConfigDiscovery: true }, [{ name: "vault_read_note", parameters: {} }], "old-session")).toBe("old-session");
   await host.call("close", "old-session");
 });

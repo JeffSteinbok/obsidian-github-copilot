@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
-import { MarkdownRenderer } from "obsidian";
+import { renderAssistantMarkdown } from "./assistantMarkdown";
 import { usePlugin } from "./context";
 
-/** Renders markdown with Obsidian's own renderer so wikilinks, callouts and code blocks match the vault. */
 export function Markdown({ content, streaming }: { content: string; streaming?: boolean }) {
-  const { app, component } = usePlugin();
+  const { app } = usePlugin();
   const ref = useRef<HTMLDivElement>(null);
   const frame = useRef<number>();
 
@@ -12,8 +11,7 @@ export function Markdown({ content, streaming }: { content: string; streaming?: 
     const el = ref.current;
     if (!el) return;
     const render = () => {
-      el.replaceChildren();
-      void MarkdownRenderer.render(app, content, el, "", component);
+      el.replaceChildren(renderAssistantMarkdown(content));
     };
     if (streaming) {
       if (frame.current) cancelAnimationFrame(frame.current);
@@ -24,7 +22,7 @@ export function Markdown({ content, streaming }: { content: string; streaming?: 
     return () => {
       if (frame.current) cancelAnimationFrame(frame.current);
     };
-  }, [app, component, content, streaming]);
+  }, [content, streaming]);
 
   useEffect(() => {
     const el = ref.current;

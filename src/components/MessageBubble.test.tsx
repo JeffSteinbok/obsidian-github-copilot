@@ -37,16 +37,9 @@ it("renders completed tool details and inserts the response into the active note
 
 it("opens rendered internal links in the Obsidian workspace", async () => {
   const user = userEvent.setup();
-  vi.spyOn(MarkdownRenderer, "render").mockImplementation(async (_app, _content, element) => {
-    const link = document.createElement("a");
-    link.className = "internal-link";
-    link.textContent = "Related note";
-    link.setAttribute("data-href", "Related note");
-    element.appendChild(link);
-  });
-  const { app } = setup({ id: "m", role: "assistant", content: "[[Related note]]", toolCalls: [] });
-  await user.click(await screen.findByText("Related note"));
-  expect(app.workspace.openLinkText).toHaveBeenCalledWith("Related note", "", false);
+  const { app } = setup({ id: "m", role: "assistant", content: "[[Related note#Heading|Open note]]", toolCalls: [] });
+  await user.click(screen.getByRole("link", { name: "Open note" }));
+  expect(app.workspace.openLinkText).toHaveBeenCalledWith("Related note#Heading", "", false);
 });
 
 it("copies a finished response", async () => {
@@ -55,4 +48,29 @@ it("copies a finished response", async () => {
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await user.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenCalledWith("Answer");
+});
+
+it("renders code as text without handing assistant output to Obsidian processors", () => {
+  const content = "```dataviewjs\n1\n```\n\n`$= 1` and **bold**";
+  setup({ id: "m", role: "assistant", content, toolCalls: [] });
+  expect(document.querySelector("pre code")).toHaveTextContent("1");
+  expect(document.querySelector("p code")).toHaveTextContent("$= 1");
+  expect(document.querySelector("strong")).toHaveTextContent("bold");
+  expect(MarkdownRenderer.render).not.toHaveBeenCalled();
+});
+
+it("strips raw HTML and renders remote images as links without loading them", () => {
+  const content = [
+    '<iframe src="https://example.com"></iframe><object data="https://example.com"></object><embed src="https://example.com">',
+    '<img src="https://example.com/raw.png" onerror="alert(1)"> <b>Plain</b>',
+    "![Chart](https://example.com/chart.png) ![Other](//example.com/other.png)",
+    "[Bad link](javascript:alert%281%29) ![Local](local.png)",
+  ].join("\n\n");
+  setup({ id: "m", role: "assistant", content, toolCalls: [] });
+  expect(document.querySelector("iframe, object, embed, img, b, [onerror]")).toBeNull();
+  const chart = screen.getByRole("link", { name: "View image: Chart" });
+  expect(chart).toHaveAttribute("href", "https://example.com/chart.png");
+  expect(chart).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByRole("link", { name: "View image: Other" })).toHaveAttribute("href", "https://example.com/other.png");
+  expect(screen.queryByRole("link", { name: "Bad link" })).toBeNull();
 });

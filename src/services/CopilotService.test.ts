@@ -52,16 +52,20 @@ describe("CopilotService.onEvent", () => {
 
 describe("permissions", () => {
   it("skips approval for in-app note changes only when enabled", async () => {
-    const edit = { kind: "custom-tool", toolName: "vault_edit_note" };
+    const edit = { kind: "custom-tool", toolName: "vault_edit_note", args: { path: "note.md", find: "before", replace: "after" } };
     const { store, service } = make({ ...DEFAULT_SETTINGS, allowNoteEditsWithoutApproval: true });
-    for (const toolName of ["vault_create_note", "vault_edit_note", "vault_append_note"]) {
-      expect(await (service as any).onPermission({ kind: "custom-tool", toolName })).toMatchObject({ kind: "approved" });
+    for (const request of [
+      { kind: "custom-tool", toolName: "vault_create_note", args: { path: "note.md", content: "new" } },
+      edit,
+      { kind: "custom-tool", toolName: "vault_append_note", args: { path: "note.md", content: "more" } },
+    ]) {
+      expect(await (service as any).onPermission(request)).toMatchObject({ kind: "approved" });
     }
     expect(store.getState().permission).toBeUndefined();
 
     for (const request of [
       { kind: "write", fileName: "note.md" },
-      { kind: "custom-tool", toolName: "vault_edit_note", managedApprovalRequired: true },
+      { ...edit, managedApprovalRequired: true },
     ]) {
       const result = (service as any).onPermission(request);
       const prompt = store.getState().permission;
@@ -76,6 +80,24 @@ describe("permissions", () => {
     expect(prompt).toBeDefined();
     if (prompt) defaults.service.resolvePermission(prompt.id, "deny");
     expect(await result).toMatchObject({ kind: "denied-interactively-by-user" });
+  });
+
+  it.each([false, true])("prompts for every full-note replacement with opt-in %s", async (optIn) => {
+    const { store, service } = make({ ...DEFAULT_SETTINGS, allowNoteEditsWithoutApproval: optIn });
+    const request = (args: object) => (service as any).onPermission({ kind: "custom-tool", toolName: "vault_edit_note", args });
+    if (!optIn) {
+      const passage = request({ path: "note.md", find: "before", replace: "after" });
+      service.resolvePermission(store.getState().permission!.id, "session");
+      expect(await passage).toMatchObject({ kind: "approved" });
+    }
+    for (const content of ["replacement", ""]) {
+      const pending = request({ path: "note.md", content });
+      const prompt = store.getState().permission!;
+      expect(prompt.title).toBe("Replace entire note");
+      expect(prompt.sessionKey).toBeUndefined();
+      service.resolvePermission(prompt.id, "session");
+      expect(await pending).toMatchObject({ kind: "approved" });
+    }
   });
 
   it("denies extension launches without prompting so the turn cannot stall", async () => {

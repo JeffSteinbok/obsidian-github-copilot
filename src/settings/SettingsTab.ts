@@ -81,7 +81,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Allow note changes without approval")
-      .setDesc("Let Copilot create, edit and append to Markdown notes through Obsidian without asking. Raw file writes, shell commands and other tools still ask.")
+      .setDesc("Let Copilot create and append to Markdown notes or replace one exact passage without asking. Replacing an entire note always asks.")
       .addToggle((toggle) =>
         toggle.setValue(settings.allowNoteEditsWithoutApproval).onChange(async (value) => {
           await this.plugin.updateSettings({ allowNoteEditsWithoutApproval: value });
