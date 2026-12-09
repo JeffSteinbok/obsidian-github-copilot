@@ -31,7 +31,11 @@ export class FileSystemAdapter {
 
 export const normalizePath = (p: string): string => p.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 export const apiVersion = "1.14.4";
-export const setIcon = vi.fn();
+export const setIcon = vi.fn((el: HTMLElement, name: string) => {
+  const svg = el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("data-icon", name);
+  el.append(svg);
+});
 export const addIcon = vi.fn();
 export const setTooltip = vi.fn();
 export const MarkdownRenderer = { render: vi.fn(async (_app: unknown, md: string, el: HTMLElement) => void (el.textContent = md)) };
@@ -39,8 +43,44 @@ export class Notice {
   constructor(public message?: string) {}
 }
 export class Component {
-  load() {}
-  unload() {}
+  private loaded = false;
+  private readonly children = new Set<Component>();
+  private readonly cleanups: (() => void)[] = [];
+
+  load() {
+    if (this.loaded) return;
+    this.loaded = true;
+    this.onload();
+    for (const child of this.children) child.load();
+  }
+  unload() {
+    if (!this.loaded) return;
+    this.loaded = false;
+    this.onunload();
+    for (const child of this.children) child.unload();
+    for (const cleanup of this.cleanups.splice(0).reverse()) cleanup();
+  }
+  onload() {}
+  onunload() {}
+  addChild<T extends Component>(child: T): T {
+    this.children.add(child);
+    if (this.loaded) child.load();
+    return child;
+  }
+  removeChild(child: Component) {
+    this.children.delete(child);
+    child.unload();
+  }
+  register(cleanup: () => void) {
+    this.cleanups.push(cleanup);
+  }
+  registerDomEvent(target: EventTarget, name: string, callback: EventListener, options?: boolean | AddEventListenerOptions) {
+    target.addEventListener(name, callback, options);
+    this.register(() => target.removeEventListener(name, callback, options));
+  }
+  registerEvent(ref: { off: () => void }) {
+    this.register(ref.off);
+  }
 }
 export class ItemView extends Component {
   containerEl = document.createElement("div");
@@ -69,6 +109,14 @@ export class App {
     process: vi.fn(),
     createFolder: vi.fn(),
   };
-  workspace = { getActiveFile: vi.fn<() => TFile | null>(() => null), openLinkText: vi.fn(), on: vi.fn(() => ({})), offref: vi.fn() };
+  workspace = {
+    getActiveFile: vi.fn<() => TFile | null>(() => null),
+    openLinkText: vi.fn(),
+    on: vi.fn((_name: string, _callback: (file: TFile | null) => void) => {
+      const ref = { off: () => this.workspace.offref(ref) };
+      return ref;
+    }),
+    offref: vi.fn(),
+  };
   metadataCache = { getFileCache: vi.fn<(_file: TFile) => import("obsidian").CachedMetadata | null>(() => null) };
 }

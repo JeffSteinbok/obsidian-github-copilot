@@ -254,6 +254,7 @@
   border-radius: 50%;
   background: currentColor;
   animation: gcv-bounce 1.2s infinite ease-in-out;
+  animation-delay: var(--gcv-dot-delay, 0ms);
 }
 
 /* Permission */
@@ -458,6 +459,12 @@
   position: static;
 }
 .gcv-popover {
+  position: fixed;
+  left: var(--gcv-popover-left);
+  width: var(--gcv-popover-width);
+  max-height: var(--gcv-popover-max-height);
+  top: var(--gcv-popover-top);
+  bottom: var(--gcv-popover-bottom);
   z-index: var(--layer-popover);
   display: flex;
   flex-direction: column;

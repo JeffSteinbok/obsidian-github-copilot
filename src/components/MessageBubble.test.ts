@@ -1,11 +1,13 @@
 import { Notice } from "obsidian";
-import { App, Component, MarkdownRenderer } from "../__mocks__/obsidian";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { App, MarkdownRenderer } from "../__mocks__/obsidian";
+import { screen } from "@testing-library/dom";
+import { cleanup, mount } from "../__mocks__/mount";
+import { installObsidianDom } from "../__mocks__/setup";
 import userEvent from "@testing-library/user-event";
 import { createChatStore, type ChatMessage } from "../store/chatStore";
 import { Markdown } from "./Markdown";
 import { MessageBubble } from "./MessageBubble";
-import { PluginContext, type PluginContextValue } from "./context";
+import { type PluginContextValue } from "./context";
 
 vi.mock("obsidian", async (importOriginal) => ({
   ...await importOriginal<typeof import("../__mocks__/obsidian")>(),
@@ -24,8 +26,8 @@ function setup(message: ChatMessage, container?: HTMLElement) {
   const replaceSelection = vi.fn();
   const workspace = app.workspace as typeof app.workspace & { activeEditor: { editor: { replaceSelection: typeof replaceSelection } } };
   workspace.activeEditor = { editor: { replaceSelection } };
-  const context = { app, component: new Component(), store: createChatStore() } as unknown as PluginContextValue;
-  render(<PluginContext.Provider value={context}><MessageBubble message={message} /></PluginContext.Provider>, { container });
+  const context = { app, store: createChatStore() } as unknown as PluginContextValue;
+  mount((parent) => new MessageBubble(parent, context, message), container);
   return { app, replaceSelection };
 }
 
@@ -55,6 +57,7 @@ it("opens wikilinks rendered in a popout from the main window's DOM realm", () =
   document.body.appendChild(iframe);
   try {
     const popout = iframe.contentWindow as Window & typeof globalThis;
+    installObsidianDom(popout);
     const { app } = setup({
       id: "m", role: "assistant", content: "[[Related note#Heading|Open note]]", toolCalls: [],
     }, popout.document.body.appendChild(popout.document.createElement("div")));
@@ -140,20 +143,18 @@ it("strips raw HTML and renders remote images as links without loading them", ()
 it("batches streaming markdown updates and renders final content immediately", () => {
   vi.useFakeTimers();
   try {
-    const context = { app: new App() } as unknown as PluginContextValue;
-    const markdown = (content: string, streaming: boolean) =>
-      <PluginContext.Provider value={context}><Markdown content={content} streaming={streaming} /></PluginContext.Provider>;
-    const { rerender, unmount } = render(markdown("First", true));
-    act(() => vi.advanceTimersByTime(60));
-    rerender(markdown("Latest stream", true));
+    const { component, unmount } = mount((parent) => new Markdown(parent, new App() as unknown as PluginContextValue["app"]));
+    component.update("First", true);
+    vi.advanceTimersByTime(60);
+    component.update("Latest stream", true);
     expect(screen.queryByText("Latest stream")).toBeNull();
-    act(() => vi.advanceTimersByTime(40));
+    vi.advanceTimersByTime(40);
     expect(screen.getByText("Latest stream")).toBeInTheDocument();
-    rerender(markdown("Pending", true));
-    rerender(markdown("Final **answer**", false));
+    component.update("Pending", true);
+    component.update("Final **answer**", false);
     expect(screen.getByText("answer")).toBeInTheDocument();
     expect(vi.getTimerCount()).toBe(0);
-    rerender(markdown("Unmounted", true));
+    component.update("Unmounted", true);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   } finally {

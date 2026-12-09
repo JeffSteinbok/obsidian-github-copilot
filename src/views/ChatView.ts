@@ -1,15 +1,13 @@
 import { ItemView, type WorkspaceLeaf } from "obsidian";
-import { StrictMode } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { ChatPanel } from "../components/ChatPanel";
-import { PluginContext, type PluginContextValue } from "../components/context";
+import type { PluginContextValue } from "../components/context";
 import { COPILOT_ICON } from "../icons";
 import { VIEW_TYPE_COPILOT_VAULT } from "../types/settings";
 
 export class ChatView extends ItemView {
-  private root?: Root;
+  private panel?: ChatPanel;
 
-  constructor(leaf: WorkspaceLeaf, private readonly ctx: Omit<PluginContextValue, "component">) {
+  constructor(leaf: WorkspaceLeaf, private readonly ctx: PluginContextValue) {
     super(leaf);
   }
 
@@ -29,19 +27,12 @@ export class ChatView extends ItemView {
     const container = this.containerEl.children[1] as HTMLElement;
     container.empty();
     container.addClass("gcv-root");
-    this.root = createRoot(container);
-    this.root.render(
-      <StrictMode>
-        <PluginContext.Provider value={{ ...this.ctx, component: this }}>
-          <ChatPanel />
-        </PluginContext.Provider>
-      </StrictMode>,
-    );
+    this.panel = this.addChild(new ChatPanel(container, this.ctx));
     void this.ctx.service.connect();
   }
 
   async onClose(): Promise<void> {
-    this.root?.unmount();
-    this.root = undefined;
+    if (this.panel) this.removeChild(this.panel);
+    this.panel = undefined;
   }
 }

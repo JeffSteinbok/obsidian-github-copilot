@@ -1,0 +1,267 @@
+import { App, TFile } from "../__mocks__/obsidian";
+import { screen } from "@testing-library/dom";
+import { cleanup, mount } from "../__mocks__/mount";
+import userEvent from "@testing-library/user-event";
+import { classifyError, failure } from "../services/errors";
+import { createChatStore, type ChatMessage } from "../store/chatStore";
+import { DEFAULT_SETTINGS } from "../types/settings";
+import { ChatPanel } from "./ChatPanel";
+import { type PluginContextValue } from "./context";
+
+afterEach(cleanup);
+
+function setup() {
+  const app = new App();
+  app.workspace.getActiveFile.mockReturnValue(new TFile("notes/Today.md"));
+  const store = createChatStore({ connection: "ready", models: [{ value: "auto", label: "Auto", group: "auto" }] });
+  const service = { send: vi.fn().mockResolvedValue(true), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
+  const context = {
+    app, store, service, pluginVersion: "0.1.1", settings: () => DEFAULT_SETTINGS,
+    updateSettings: vi.fn(async () => {}), openSettings: vi.fn(),
+  } as unknown as PluginContextValue;
+  const view = mount((container) => new ChatPanel(container, context));
+  return { app, store, service, view, context };
+}
+
+it("uses a suggestion as an editable draft and includes the active note", async () => {
+  const user = userEvent.setup();
+  const { service, app, view } = setup();
+  await user.click(screen.getByRole("button", { name: /summarize the note/i }));
+  expect(screen.getByRole("textbox")).toHaveValue("Summarize the note I have open");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  expect(service.send).toHaveBeenCalledWith("Summarize the note I have open", { includeActiveNote: true });
+  view.unmount();
+  expect(app.workspace.offref).toHaveBeenCalledOnce();
+});
+
+it("lets the user disable note context before sending", async () => {
+  const user = userEvent.setup();
+  const { service } = setup();
+  await user.click(screen.getByRole("button", { name: "Today" }));
+  await user.type(screen.getByRole("textbox"), "Question{Enter}");
+  expect(service.send).toHaveBeenCalledWith("Question", { includeActiveNote: false });
+});
+
+it("shows connection failures and invokes reconnect", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  const error = classifyError(failure("node-not-found"), "connection");
+  store.setState({ connection: "error", connectionError: error });
+  expect(await screen.findByText(error.message)).toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Reconnect" }));
+  expect(service.reconnect).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { button: "Deny", decision: "deny" },
+  { button: "Allow", decision: "once" },
+  { button: "Allow for this chat", decision: "session" },
+])("routes $button to the current prompt", async ({ button, decision }) => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  store.setState({ permission: { id: "request-1", kind: "custom-tool", title: "Edit note", sessionKey: "tool:vault_edit_note" } });
+  await user.click(await screen.findByRole("button", { name: button }));
+  expect(service.resolvePermission).toHaveBeenCalledWith("request-1", decision);
+});
+
+it("offers setup docs and opens settings from the setup banner", async () => {
+  const user = userEvent.setup();
+  const { store, context } = setup();
+  store.setState({ connection: "error", connectionError: classifyError(failure("cli-not-found"), "connection") });
+  expect(await screen.findByRole("link", { name: "Open docs" })).toHaveAttribute("href", expect.stringContaining("#copilot-cli-not-found"));
+  await user.click(screen.getByRole("button", { name: "Open settings" }));
+  expect(context.openSettings).toHaveBeenCalledOnce();
+});
+
+it("shows incomplete responses and provides a private bug report link", async () => {
+  const { store } = setup();
+  const error = classifyError(new Error("Path /private/secret.md ghp_secret"), "turn");
+  store.setState({
+    cliVersion: "1.2.3", nodeVersion: "24.1.0", messages: [
+      { id: "a", role: "assistant", content: "Partial answer.", toolCalls: [], incomplete: true },
+      { id: "e", role: "error", content: error.message, toolCalls: [], error },
+    ],
+  });
+  expect(await screen.findByText("Incomplete")).toBeVisible();
+  const report = screen.getByRole("link", { name: "Report a bug" }) as HTMLAnchorElement;
+  expect(new URL(report.href).searchParams.get("error-kind")).toBe("unknown");
+  expect(report.href).not.toMatch(/private|secret|Partial/);
+  expect(screen.queryByText(/private|secret/)).toBeNull();
+});
+
+it("opens the model picker from a rate limit and retries the last prompt on request", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  const error = classifyError(failure("rate-limited"), "turn");
+  store.setState({ retryMessageId: "e", messages: [
+    { id: "old", role: "error", content: "Older failure", toolCalls: [], error },
+    { id: "e", role: "error", content: error.message, toolCalls: [], error },
+  ] });
+  await user.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(service.retry).toHaveBeenCalledExactlyOnceWith("e");
+  await user.click(screen.getAllByRole("button", { name: "Switch model" })[1]);
+  expect(screen.getByRole("listbox")).toBeVisible();
+});
+
+it("copies only approved diagnostics from an error row", async () => {
+  const user = userEvent.setup();
+  const clipboard = vi.spyOn(navigator.clipboard, "writeText");
+  const { store } = setup();
+  const error = classifyError(failure("quota-exhausted"), "turn");
+  store.setState({ cliVersion: "1.2.3", nodeVersion: "24.1.0",
+    messages: [{ id: "e", role: "error", content: error.message, toolCalls: [], error }] });
+  expect(await screen.findByRole("link", { name: "Open billing" })).toHaveAttribute("href", "https://github.com/settings/billing");
+  await user.click(screen.getByRole("button", { name: "Copy diagnostics" }));
+  expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("error-kind: quota-exhausted"));
+  expect(clipboard).toHaveBeenCalledWith(expect.stringContaining("Copilot CLI 1.2.3, Node.js 24.1.0"));
+});
+
+it("keeps the draft in the composer when automatic reconnect fails", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  store.setState({ connection: "error", connectionError: classifyError(failure("cli-exited"), "connection") });
+  service.send.mockImplementationOnce(async () => {
+    store.setState({ connection: "starting", connectionError: undefined });
+    await Promise.resolve();
+    store.setState({ connection: "error", connectionError: classifyError(failure("network"), "connection") });
+    return false;
+  });
+  const input = screen.getByRole("textbox");
+  await user.type(input, "Keep my draft{Enter}");
+  expect(service.send).toHaveBeenCalledOnce();
+  expect(input).toBeDisabled();
+  expect(input).toHaveValue("Keep my draft");
+  store.setState({ connection: "ready", connectionError: undefined });
+  await user.click(await screen.findByRole("button", { name: "Send" }));
+  expect(service.send).toHaveBeenLastCalledWith("Keep my draft", { includeActiveNote: true });
+  expect(input).toHaveValue("");
+});
+
+it("updates only changed chat rows through tool and markdown streaming, then clears the turn", async () => {
+  const user = userEvent.setup();
+  const { store, service } = setup();
+  const userMessage = { id: "u", role: "user", content: "Question", toolCalls: [] } as const;
+  const tool = { id: "t", name: "vault_search", status: "running", args: { query: "work" } } as const;
+  const assistant: ChatMessage = { id: "a", role: "assistant", content: "", reasoning: "Looking up", streaming: true, toolCalls: [tool] };
+  const settings = screen.getByRole("button", { name: "Settings" });
+  const welcome = screen.getByRole("heading");
+  store.setState({ busy: true, messages: [{ ...userMessage, toolCalls: [] }, assistant] });
+  const userRow = screen.getByText("Question");
+  const reasoning = screen.getByText("Reasoning");
+  const toolSummary = screen.getByText("Searched vault · work");
+  const toolDetails = toolSummary.closest("details");
+  const timer = screen.getByRole("timer", { name: "Working…" });
+  await user.click(reasoning);
+  await user.click(toolSummary);
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  expect(service.stop).toHaveBeenCalledOnce();
+  expect(welcome).not.toBeInTheDocument();
+
+  const error = classifyError(failure("network"), "turn");
+  const finishedTool = { ...tool, status: "failed", error, result: "Search unavailable" } as const;
+  store.setState({ messages: [store.getState().messages[0], {
+    ...assistant, reasoning: "Lookup finished", content: "Partial", status: "Responding", toolCalls: [finishedTool],
+  }] });
+  expect(screen.getByText("Question")).toBe(userRow);
+  expect(screen.getByText("Reasoning")).toBe(reasoning);
+  expect(screen.getByText("Lookup finished")).toBeVisible();
+  expect(screen.getByText("Searched vault · work")).toBe(toolSummary);
+  expect(screen.getByText("Search unavailable").closest("details")).toBe(toolDetails);
+  expect(screen.getByText("Search unavailable")).toBeVisible();
+  expect(screen.getByRole("timer", { name: "Responding" })).toBe(timer);
+  expect(screen.getByRole("button", { name: "Settings" })).toBe(settings);
+
+  store.setState({ busy: false, messages: [store.getState().messages[0], {
+    ...assistant, reasoning: undefined, toolCalls: [], content: "Final **answer**", streaming: false, model: "Example",
+  }] });
+  expect(screen.getByText("answer")).toBeVisible();
+  expect(screen.getByText("Example")).toBeVisible();
+  expect(timer).not.toBeInTheDocument();
+  expect(toolDetails).not.toBeInTheDocument();
+  expect(reasoning).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(service.newChat).toHaveBeenCalledOnce();
+  store.setState({ messages: [] });
+  expect(screen.getByRole("heading")).toHaveTextContent("How can I help with your vault?");
+  expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
+});
+
+it("places connection, stall, and permission notices around the messages and removes each independently", async () => {
+  const user = userEvent.setup();
+  const { app, context, store, service } = setup();
+  const workspaceListener = app.workspace.on.mock.calls[0][1];
+  workspaceListener(null);
+  expect(screen.getByRole("button", { name: "No note open" })).toBeVisible();
+  workspaceListener(new TFile("notes/Next.md"));
+  expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(context.openSettings).toHaveBeenCalledOnce();
+
+  const stalled = { ...classifyError(failure("network"), "turn"), actions: ["stop", "new-chat"] as const };
+  const permission = { id: "p", title: "Edit note", kind: "custom-tool" };
+  store.setState({ connection: "starting", permission });
+  expect(screen.getByText("Starting Copilot…")).toBeVisible();
+  expect(screen.getByRole("button", { name: /summarize the note/i })).toBeDisabled();
+  const prompt = screen.getByRole("alertdialog");
+  store.setState({ stalled: { ...stalled, actions: [...stalled.actions] }, messages: [
+    { id: "x", role: "notice", content: "A plain notice", toolCalls: [] },
+    { id: "y", role: "error", content: "A plain error", toolCalls: [] },
+  ] });
+  const scroller = prompt.parentElement!;
+  expect(Array.from(scroller.children)).toEqual([
+    screen.getByText("A plain notice").parentElement,
+    screen.getByText("A plain error").parentElement,
+    screen.getByRole("status"),
+    prompt,
+  ]);
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  expect(service.stop).toHaveBeenCalledOnce();
+  store.setState({ connection: "ready", stalled: undefined, permission: undefined, messages: [
+    { id: "y", role: "error", content: "Updated error", toolCalls: [] },
+    { id: "x", role: "user", content: "Replacement row", toolCalls: [] },
+  ] });
+  expect(screen.getByText("Updated error").parentElement).toBe(scroller.firstElementChild);
+  expect(screen.getByText("Replacement row")).toBe(scroller.lastElementChild);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(prompt).not.toBeInTheDocument();
+  expect(screen.queryByText("Starting Copilot…")).toBeNull();
+});
+
+it("replaces the note chip icon across repeated context toggles", async () => {
+  const user = userEvent.setup();
+  setup();
+  const chip = screen.getByRole("button", { name: "Today" });
+  for (const enabled of [true, false, true, false]) {
+    expect(chip).toHaveAttribute("aria-pressed", String(enabled));
+    const icons = chip.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toHaveAttribute("data-icon", enabled ? "file-text" : "file-x");
+    await user.click(chip);
+  }
+});
+
+it("replaces each tool status icon while preserving its summary", () => {
+  const { store } = setup();
+  const states = [
+    ["running", "loader"],
+    ["done", "check-circle-2"],
+    ["running", "loader"],
+    ["failed", "x-circle"],
+  ] as const;
+  store.setState({ messages: [{
+    id: "a", role: "assistant", content: "", toolCalls: [{ id: "t", name: "vault_search", status: "running" }],
+  }] });
+  const summary = screen.getByText("Searched vault").closest("summary")!;
+  for (const [status, icon] of states) {
+    store.setState({ messages: [{
+      id: "a", role: "assistant", content: "", toolCalls: [{ id: "t", name: "vault_search", status }],
+    }] });
+    expect(screen.getByText("Searched vault").closest("summary")).toBe(summary);
+    const icons = summary.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0]).toHaveAttribute("data-icon", icon);
+  }
+});

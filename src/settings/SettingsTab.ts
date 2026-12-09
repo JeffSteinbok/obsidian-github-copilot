@@ -201,6 +201,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
 
   private addActions(setting: Setting, error: Parameters<typeof errorActions>[0]): void {
     for (const { action, label, target } of errorActions(error, {
+      getWindow: () => this.containerEl.ownerDocument.defaultView,
       service: this.plugin.service, state: this.plugin.store.getState(), pluginVersion: this.plugin.manifest.version,
     })) {
       if (typeof target === "string") {
