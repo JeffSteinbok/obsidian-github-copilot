@@ -17,6 +17,8 @@ export function sessionOptions(
   return {
     ...(choice.model ? { model: choice.model } : {}),
     ...(choice.fusionTier ? { fusionTier: choice.fusionTier } : {}),
+    agentMode: settings.agentMode,
+    managedConnectors: settings.managedConnectors,
     workingDirectory: vaultPath,
     enableConfigDiscovery: settings.loadUserConfig,
     systemMessage: { mode: "append" as const, content: lines.join("\n") },

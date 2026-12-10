@@ -8,8 +8,12 @@ export interface CopilotVaultSettings {
   nodePath: string;
   /** Model id, or a Fusion selection encoded as `fusion:<tier>`. Empty = Copilot's default. */
   model: string;
+  /** Opt-in to the broader Copilot CLI ACP agent. */
+  agentMode: boolean;
   /** Let the CLI load the user's MCP servers from ~/.copilot. */
   loadUserConfig: boolean;
+  /** Opt in to GitHub-managed connector projection in Vault mode. */
+  managedConnectors: boolean;
   allowNoteEditsWithoutApproval: boolean;
   /** Extra instructions appended to the system prompt for every chat. */
   customInstructions: string;
@@ -25,7 +29,9 @@ export const DEFAULT_SETTINGS: CopilotVaultSettings = {
   cliPath: "",
   nodePath: "",
   model: "",
+  agentMode: false,
   loadUserConfig: false,
+  managedConnectors: false,
   allowNoteEditsWithoutApproval: false,
   customInstructions: "",
   connectTimeoutSeconds: 45,
@@ -41,7 +47,7 @@ export function migrateSettings(raw: Record<string, unknown>): CopilotVaultSetti
     const value = raw[key];
     if (typeof value === "string") settings[key] = value;
   }
-  for (const key of ["loadUserConfig", "allowNoteEditsWithoutApproval"] as const) {
+  for (const key of ["loadUserConfig", "managedConnectors", "allowNoteEditsWithoutApproval", "agentMode"] as const) {
     const value = raw[key];
     if (typeof value === "boolean") settings[key] = value;
   }

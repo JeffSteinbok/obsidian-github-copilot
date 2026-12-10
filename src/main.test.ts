@@ -143,3 +143,14 @@ it("reveals the view before starting a new chat and disposes the service on unlo
   plugin.onunload();
   expect(dispose).toHaveBeenCalledOnce();
 });
+
+it("opens the chat from the ribbon and open-chat command", async () => {
+  const { plugin } = setup(null);
+  await plugin.onload();
+  const activate = vi.spyOn(plugin, "activateView").mockResolvedValue();
+  const ribbon = plugin.addRibbonIcon.mock.calls[0][2];
+  const command = plugin.addCommand.mock.calls.find(([item]) => item.id === "open-chat")![0];
+  ribbon();
+  command.callback();
+  expect(activate).toHaveBeenCalledTimes(2);
+});

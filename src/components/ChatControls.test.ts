@@ -121,7 +121,8 @@ it("shows selected Fusion models, their badges, and an empty search before resto
   const trigger = screen.getByRole("button", { name: /copilot fusion/i });
   expect(trigger).toHaveClass("gcv-chip--fusion");
   await user.click(trigger);
-  expect(screen.getByRole("option", { name: /high/i })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText("Copilot Fusion")).toBeVisible();
+  expect(screen.getByRole("option", { name: /copilot fusion · high/i })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByTitle("Premium requests")).toBeVisible();
   expect(screen.getByText("Automatic selection")).toBeVisible();
   expect(screen.getByText("Models")).toBeVisible();

@@ -87,6 +87,7 @@ test("the inventory approves the disclosed uses in production source", () => {
     "src/components/MessageBubble.ts: clipboard",
     "src/services/SdkBridge.ts: child_process",
     "src/services/SdkBridge.ts: fs",
+    "src/services/acpSession.ts: child_process",
     "src/services/cliPath.ts: fs",
     "src/services/logger.ts: fs",
     "src/services/sdkHost.ts: child_process",

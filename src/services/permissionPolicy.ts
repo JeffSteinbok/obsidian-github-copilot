@@ -18,7 +18,7 @@ function describePermission(req: PermissionRequest): PromptInfo | undefined {
     case "mcp":
       return {
         title: `Use ${req.toolTitle || req.toolName} (${req.serverDisplayName || req.serverName})`,
-        detail: stringify(req.args, 1500),
+        detail: stringify(req.args, req.serverName === "ACP agent" ? Infinity : 1500),
       };
     case "custom-tool":
       if (WRITE_TOOL_NAMES.some((name) => name === req.toolName)) {

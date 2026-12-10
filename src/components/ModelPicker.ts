@@ -51,7 +51,7 @@ export class ModelPicker extends Component {
     }));
   }
 
-  update(options: ModelOption[], value: string, disabled: boolean): void {
+  update(options: ModelOption[], value: string, disabled: boolean, emptyLabel = "Models unavailable"): void {
     const changed = this.options !== options || this.value !== value;
     const isFusion = value.startsWith("fusion:");
     if (isFusion !== this.value.startsWith("fusion:")) {
@@ -61,7 +61,8 @@ export class ModelPicker extends Component {
     this.options = options;
     this.value = value;
     this.trigger.disabled = disabled || options.length === 0;
-    this.label.textContent = options.length ? labelFor(value, options) : "Loading models…";
+    this.label.textContent = options.length ? labelFor(value, options) : disabled ? "Loading models…" : emptyLabel;
+    this.trigger.title = options.find((option) => option.value === value)?.description ?? "Choose model";
     if (changed && this.popup) this.renderOptions(this.popup.list);
   }
 
@@ -152,10 +153,7 @@ export class ModelPicker extends Component {
       for (const option of items) {
         const button = this.createOption(group, option.value);
         const label = button.createSpan({ cls: "gcv-option__label" });
-        label.createSpan({
-          cls: "gcv-option__name",
-          text: option.group === "fusion" ? option.label.replace("Copilot Fusion · ", "") : option.label,
-        });
+        label.createSpan({ cls: "gcv-option__name", text: option.label });
         if (option.badge) label.createSpan({ cls: "gcv-option__badge", text: shortBadge(option.badge), title: option.badge });
         if (option.value === this.value) createIcon(label, "check", "gcv-option__check");
         if (option.description) button.createSpan({ cls: "gcv-option__desc", text: option.description });

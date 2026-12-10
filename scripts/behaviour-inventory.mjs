@@ -15,6 +15,7 @@ const allowed = {
   "src/services/cliPath.ts": ["fs"],
   "src/services/logger.ts": ["fs"],
   "src/services/SdkBridge.ts": ["fs", "child_process"],
+  "src/services/acpSession.ts": ["child_process"],
   "src/services/sdkHost.ts": ["child_process"],
   "src/tools/vaultTools.ts": ["fs", "vault"],
 };

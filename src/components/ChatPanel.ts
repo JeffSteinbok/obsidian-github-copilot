@@ -112,8 +112,10 @@ export class ChatPanel extends Component {
     if (connectionChanged || busy !== previous?.busy) {
       this.composer.update(busy, !canSend, canSend ? "Ask Copilot anything about your vault…" : "Copilot is not connected yet");
     }
-    if (connection !== previous?.connection || models !== previous?.models || model !== previous?.model) {
-      this.picker.update(models, model, !connected);
+    if (connection !== previous?.connection || models !== previous?.models || model !== previous?.model ||
+      (models.length === 0 && emptyChanged)) {
+      const emptyLabel = this.context.settings().agentMode && empty ? "Start a chat to load models" : "Models unavailable";
+      this.picker.update(models, model, !connected, emptyLabel);
     }
 
     if (messages !== previous?.messages) this.updateMessages(messages);

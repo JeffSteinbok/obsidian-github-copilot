@@ -15,24 +15,76 @@ exports.RuntimeConnection = { forSpawnedStdio: (options) => options };
 exports.CopilotClient = class {
   constructor({ runtime }) {
     this.authenticated = runtime.path !== "signed-out";
+    this.fixture = runtime.path;
+    if (runtime.path.startsWith("connector-") && !runtime.env.COPILOT_CLI_ENABLED_FEATURE_FLAGS?.split(",").includes("MANAGED_MCP_SERVERS")) throw Error("missing host feature flag");
     this.rpc = { models: { list: async () => {
       if (!this.authenticated) throw Error("Cannot fetch models while signed out");
       return { models: [{ id: "auto" }] };
-    } } };
+    } }, connectors: {
+      getAccounts: async () => {
+        if (this.fixture === "discovery-error") throw Error("sensitive raw error");
+        const account = { accountId: "private-id", authInfo: { login: "test", host: "github.com", type: "user" } };
+        return { availability: "enabled", accounts: this.fixture === "ambiguous" ? [account, account] : [account] };
+      },
+      list: async ({ accountId }) => {
+        if (accountId !== "private-id") throw Error("wrong account");
+        if (this.fixture === "catalog-error") throw Error("sensitive raw error");
+        return { connectors: [{ status: "connected", name: "private-name" }, { status: "not_connected" }] };
+      },
+    } };
   }
   async start() {}
   async stop() {}
   async forceStop() {}
   async getStatus() { return { version: "fixture" }; }
-  async getAuthStatus() { return { isAuthenticated: this.authenticated, login: this.authenticated ? "test" : undefined }; }
+  async getAuthStatus() { return { isAuthenticated: this.authenticated, login: this.authenticated ? "test" : undefined, host: "github.com", authType: "user" }; }
   async createSession(config) { return this.session(config); }
   async resumeSession(id, config) { return this.session(config, id); }
   session(config, id = "session-1") {
     const expected = config.tools.definitions.map(({ name }) => "custom:" + name);
     if (config.enableConfigDiscovery) expected.push("mcp:*");
     if (JSON.stringify(config.tools.availableTools) !== JSON.stringify(expected)) throw Error("Unexpected tool allowlist");
+    if (this.fixture.startsWith("connector-") && config.enableConfigDiscovery && config.experiments?.flags?.MANAGED_MCP_SERVERS !== true) throw Error("missing session feature flag");
+    let stage = 0;
     return {
       sessionId: id,
+      rpc: { connectors: {
+        getCapabilities: async () => {
+          if (this.fixture === "capability-error") throw Error("sensitive raw error");
+          if (this.fixture.startsWith("connector-")) {
+            if (stage === 0) stage = 1;
+            return { availability: this.fixture === "connector-disabled" ? "disabled" : "enabled" };
+          }
+          return { availability: "disabled" };
+        },
+        getAccount: async () => {
+          if (stage !== 1) throw Error("unexpected account call");
+          stage = 2;
+          return this.fixture === "connector-no-account" ? null : { accountId: "private-id" };
+        },
+        list: async ({ accountId }) => {
+          if (stage !== 2 || accountId !== "private-id") throw Error("unexpected catalog call");
+          stage = 3;
+          if (this.fixture === "connector-list-error") throw Object.assign(Error("sensitive raw error"), { code: -32603 });
+          return { connectors: this.fixture === "connector-empty" ? [] : [{ status: "connected" }] };
+        },
+        reconcile: async ({ accountId }) => {
+          if (stage !== 3 || accountId !== "private-id") throw Error("unexpected reconcile call");
+          stage = 4;
+          return { availability: "enabled", runtimeServers: this.fixture === "connector-no-projection" ? [] : [
+            { status: this.fixture === "connector-server-failed" ? "failed" : "connected" },
+          ] };
+        },
+        getStatus: async () => {
+          if (this.fixture === "status-error") throw Error("sensitive raw error");
+          if (this.fixture.startsWith("connector-") && stage >= 4) {
+            return { accountId: "private-id", runtimeServers: this.fixture === "connector-no-projection" ? [] : [
+              { status: this.fixture === "connector-server-failed" ? "failed" : "connected" },
+            ] };
+          }
+          return { runtimeServers: [] };
+        },
+      } },
       setModel: async (_model, options) => { if (options?.fusionTier === "max") throw Error("tier unavailable"); },
       disconnect: async () => {},
       abort: async () => {},
@@ -113,11 +165,115 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     await expect(host.call("send", session, "late")).rejects.toThrow(/no longer open/);
   });
 
+  it("runs an ACP turn through the host without accessing real credentials", async () => {
+    const script = join(directory, "agent.js");
+    await writeFile(script, `
+      const readline = require("node:readline");
+      const send = (m) => process.stdout.write(JSON.stringify({jsonrpc:"2.0", ...m}) + "\\n");
+      readline.createInterface({input:process.stdin}).on("line", (line) => {
+        const m = JSON.parse(line);
+        if (m.method === "initialize") send({id:m.id,result:{protocolVersion:1,agentCapabilities:{}}});
+        else if (m.method === "session/new") {
+          if (!m.params.mcpServers.some((s) => s.name === "obsidian_vault")) throw Error("missing vault server");
+          send({id:m.id,result:{sessionId:"acp-test"}});
+        } else if (m.method === "session/prompt") {
+          send({method:"session/update",params:{sessionId:"acp-test",update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"hello"}}}});
+          send({id:m.id,result:{stopReason:"end_turn"}});
+        }
+      });
+    `);
+    await host.call("connect", { cliPath: script });
+    const session = await host.call("open", { workingDirectory: directory, agentMode: true }, []);
+    expect(session).toBe("acp-test");
+    await host.call("send", session, "hello");
+    expect(host.events).toContainEqual(expect.objectContaining({
+      sessionId: "acp-test", event: expect.objectContaining({ type: "assistant.message_delta" }),
+    }));
+    expect(host.events).toContainEqual(expect.objectContaining({
+      sessionId: "acp-test", event: expect.objectContaining({ type: "session.idle" }),
+    }));
+    await host.call("close", session);
+  });
+
   it("surfaces model configuration errors when opening a session", async () => {
     await host.call("connect", { cliPath: "fixture" });
     await expect(host.call("open", { model: "auto", fusionTier: "max" }, [])).rejects.toThrow(/tier unavailable/);
     expect(await host.call("open", { enableConfigDiscovery: true }, [{ name: "vault_read_note", parameters: {} }], "old-session")).toBe("old-session");
     await host.call("close", "old-session");
+  });
+
+  it("reports connector discovery and the active session without disclosing identifiers", async () => {
+    await host.call("connect", { cliPath: "fixture" });
+    expect(await host.call("connectorDiagnostics")).toEqual({
+      authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
+      catalog: "checked", connectedCount: 1, session: "no active chat", sessionStatus: "not-checked",
+    });
+    const session = await host.call("open", {}, []);
+    expect(await host.call("connectorDiagnostics", session)).toEqual({
+      authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
+      catalog: "checked", connectedCount: 1, session: "disabled", sessionStatus: "checked",
+      sessionMcpToolsAllowed: false, sessionAccount: "not selected", runtimeServers: 0,
+    });
+  });
+
+  it("reports the MCP tool allowlist actually applied to the active chat", async () => {
+    await host.call("connect", { cliPath: "fixture" });
+    const session = await host.call("open", { enableConfigDiscovery: true }, []);
+    expect(await host.call("connectorDiagnostics", session)).toMatchObject({ sessionMcpToolsAllowed: true });
+  });
+
+  it("reconciles connected services for an opted-in SDK session", async () => {
+    await host.call("connect", { cliPath: "connector-enabled", managedConnectors: true });
+    const session = await host.call("open", { managedConnectors: true, enableConfigDiscovery: true }, []);
+    expect(await host.call("connectorInitialization", session)).toEqual({});
+    expect(await host.call("connectorDiagnostics", session)).toMatchObject({
+      sessionAccount: "selected", runtimeServers: 1, runtimeServerStates: { connected: 1 },
+    });
+  });
+
+  it.each([
+    ["connector-disabled", /disabled for this chat/],
+    ["connector-no-account", /no eligible account/],
+    ["connector-empty", /No connected GitHub cloud connectors/],
+    ["connector-list-error", /loading the catalog \(RPC -32603\)/],
+    ["connector-server-failed", /not ready \(failed: 1\)/],
+    ["connector-no-projection", /no connector servers are ready yet/],
+  ])("reports %s without exposing connector identifiers or errors", async (fixture, expected) => {
+    await host.call("connect", { cliPath: fixture, managedConnectors: true });
+    const session = await host.call("open", { managedConnectors: true, enableConfigDiscovery: true }, []);
+    const result = await host.call("connectorInitialization", session);
+    expect(result).toEqual({ warning: expect.stringMatching(expected) });
+    expect(JSON.stringify(result)).not.toMatch(/sensitive|private/);
+  });
+
+  it("does not allow unrelated MCP tools just to enable cloud connectors", async () => {
+    await host.call("connect", { cliPath: "connector-enabled", managedConnectors: true });
+    const session = await host.call("open", { managedConnectors: true }, []);
+    expect(await host.call("connectorInitialization", session)).toEqual({
+      warning: expect.stringContaining("Use my Copilot configuration"),
+    });
+  });
+
+  it.each([
+    ["ambiguous", { discovery: "enabled", matchingAccounts: 2, catalog: "not-checked" }],
+    ["catalog-error", { discovery: "enabled", matchingAccounts: 1, catalog: "error" }],
+    ["discovery-error", { discovery: "error", catalog: "not-checked" }],
+  ])("reports %s without leaking error text or guessing an account", async (fixture, expected) => {
+    await host.call("connect", { cliPath: fixture });
+    const result = await host.call("connectorDiagnostics");
+    expect(result).toMatchObject(expected);
+    expect(JSON.stringify(result)).not.toMatch(/sensitive|private/);
+  });
+
+  it.each([
+    ["capability-error", { session: "error", sessionStatus: "checked" }],
+    ["status-error", { session: "disabled", sessionStatus: "error" }],
+  ])("reports session %s independently", async (fixture, expected) => {
+    await host.call("connect", { cliPath: fixture });
+    const session = await host.call("open", {}, []);
+    const result = await host.call("connectorDiagnostics", session);
+    expect(result).toMatchObject(expected);
+    expect(JSON.stringify(result)).not.toContain("sensitive");
   });
 
   it("serializes transport failure with the request phase and notifies the renderer once", async () => {

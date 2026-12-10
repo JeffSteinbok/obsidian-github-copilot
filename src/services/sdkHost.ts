@@ -4,7 +4,8 @@ import type { CopilotClient, CopilotSession, PermissionRequestResult } from "@mi
 import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { execFile } from "node:child_process";
 import { failure, safeVersion, serializeError, type ErrorPhase } from "./errors";
-import { isMessage, type Call, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
+import { isMessage, type Call, type ConnectorDiagnostics, type ConnectorInitialization, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
+import { AcpSession } from "./acpSession";
 
 function probeCliVersion(path: string): Promise<string | undefined> {
   const js = /\.js$/i.test(path);
@@ -15,6 +16,41 @@ function probeCliVersion(path: string): Promise<string | undefined> {
         resolve(error ? undefined : safeVersion(version));
       });
   });
+}
+
+async function initializeConnectors(session: CopilotSession, mcpToolsAllowed: boolean): Promise<ConnectorInitialization> {
+  if (!mcpToolsAllowed) return { warning: "GitHub cloud connectors need Use my Copilot configuration enabled in Settings." };
+  let stage = "checking availability";
+  try {
+    const capabilities = await session.rpc.connectors.getCapabilities();
+    if (capabilities.availability !== "enabled") {
+      return { warning: `GitHub cloud connectors are ${capabilities.availability} for this chat. Check your account and organization policy in Settings.` };
+    }
+    stage = "selecting the account";
+    const account = await session.rpc.connectors.getAccount();
+    if (!account) return { warning: "GitHub cloud connectors have no eligible account for this chat. Check your Copilot sign-in." };
+    stage = "loading the catalog";
+    const catalog = await session.rpc.connectors.list({ accountId: account.accountId });
+    const connected = catalog.connectors.filter((connector) => connector.status === "connected").length;
+    if (!connected) return { warning: "No connected GitHub cloud connectors were found. Connect a service in GitHub before using it here." };
+    stage = "loading connected services";
+    const status = await session.rpc.connectors.reconcile({ accountId: account.accountId });
+    if (status.availability !== "enabled") {
+      return { warning: `GitHub cloud connectors became ${status.availability} while loading.` };
+    }
+    if (!status.runtimeServers.length) {
+      return { warning: "GitHub found connected services but no connector servers are ready yet. Send a message, then check cloud connectors in Settings." };
+    }
+    const states = status.runtimeServers.map(({ status: state }) => state);
+    if (states.some((state) => state === "failed" || state === "needs_auth" || state === "stopped" || state === "disabled")) {
+      const counts = [...new Set(states)].map((state) => `${state}: ${states.filter((item) => item === state).length}`).join(", ");
+      return { warning: `Some GitHub cloud connectors are not ready (${counts}). Send a message, then check cloud connectors in Settings.` };
+    }
+    return {};
+  } catch (error) {
+    const { info } = serializeError(error);
+    return { warning: `GitHub cloud connectors failed while ${stage}${info.rpcCode === undefined ? "" : ` (RPC ${info.rpcCode})`}. Check cloud connectors in Settings.` };
+  }
 }
 
 interface HostDependencies {
@@ -28,7 +64,9 @@ interface HostDependencies {
 export function startHost({ input, output, Client, exit }: HostDependencies): void {
   let client: CopilotClient | undefined;
   let stopping: Promise<void> | undefined;
-  const sessions = new Map<string, CopilotSession>();
+  const sessions = new Map<string, { session: CopilotSession; mcpToolsAllowed: boolean; connectors: ConnectorInitialization }>();
+  const agentSessions = new Map<string, AcpSession>();
+  let cliPath = "";
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   let nextId = 0;
   let disconnected = false;
@@ -61,6 +99,8 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
   function stop(): Promise<void> {
     clearInterval(healthCheck);
     return stopping ??= (async () => {
+      await Promise.all([...agentSessions.values()].map((session) => session.close()));
+      agentSessions.clear();
       try {
         await client?.stop();
       } catch (error) {
@@ -71,9 +111,9 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
   }
 
   function getSession(id: string): CopilotSession {
-    const session = sessions.get(id);
-    if (!session) throw new Error("Copilot session is no longer open.");
-    return session;
+    const entry = sessions.get(id);
+    if (!entry) throw new Error("Copilot session is no longer open.");
+    return entry.session;
   }
 
   function requestRenderer(call: Extract<ToRenderer, { kind: "call" }>): Promise<unknown> {
@@ -95,7 +135,15 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
         if (!(major > 22 || (major === 22 && minor >= 12) || (major === 20 && minor >= 19))) {
           throw failure("node-unsupported", { nodeVersion: process.versions.node });
         }
-        const [{ cliPath, workingDirectory }] = call.args;
+        const [launch] = call.args;
+        cliPath = launch.cliPath;
+        const { workingDirectory } = launch;
+        const env = { ...process.env };
+        if (launch.managedConnectors) {
+          const flags = new Set((env.COPILOT_CLI_ENABLED_FEATURE_FLAGS ?? "").split(",").map((flag) => flag.trim()).filter(Boolean));
+          flags.add("MANAGED_MCP_SERVERS");
+          env.COPILOT_CLI_ENABLED_FEATURE_FLAGS = [...flags].join(",");
+        }
         let phase: ErrorPhase = "handshake";
         let cliVersion: string | undefined;
         try {
@@ -108,7 +156,7 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             runtime: RuntimeConnection.forSpawnedStdio({
               ...(/\.js$/i.test(cliPath) ? { path: process.execPath, args: [cliPath] } : { path: cliPath }),
               workingDirectory,
-              env: process.env,
+              env,
             }),
           });
           await client.start();
@@ -125,12 +173,99 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           throw serialized;
         }
       }
+      case "connectorDiagnostics": {
+        if (!client || stopping) throw new Error("Copilot is not connected.");
+        const [sessionId] = call.args;
+        const result: ConnectorDiagnostics = {
+          authType: "unknown", discovery: "error", catalog: "not-checked",
+          session: sessionId ? "error" : "no active chat", sessionStatus: "not-checked",
+        };
+        const [authResult, accountsResult] = await Promise.allSettled([
+          client.getAuthStatus(), client.rpc.connectors.getAccounts(),
+        ]);
+        if (authResult.status === "fulfilled") {
+          const type = authResult.value.authType;
+          if (type && ["user", "env", "gh-cli", "hmac", "api-key", "token", "account", "token-provider", "copilot-api-token"].includes(type)) {
+            result.authType = type;
+          }
+        }
+        if (accountsResult.status === "fulfilled") {
+          const { availability, accounts } = accountsResult.value;
+          result.discovery = availability;
+          if (availability === "enabled") {
+            result.accountCount = accounts.length;
+            if (authResult.status === "fulfilled") {
+              const { login, host, authType } = authResult.value;
+              if (login && host && authType) {
+                const matches = accounts.filter(({ authInfo }) =>
+                  authInfo.login.toLowerCase() === login.toLowerCase() &&
+                  authInfo.host.toLowerCase() === host.toLowerCase() && authInfo.type === authType);
+                result.matchingAccounts = matches.length;
+                if (matches.length === 1) {
+                  try {
+                    const catalog = await client.rpc.connectors.list({ accountId: matches[0].accountId });
+                    result.catalog = "checked";
+                    result.connectedCount = catalog.connectors.filter(({ status }) => status === "connected").length;
+                  } catch {
+                    result.catalog = "error";
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (sessionId) {
+          const session = getSession(sessionId);
+          result.sessionMcpToolsAllowed = sessions.get(sessionId)?.mcpToolsAllowed;
+          const [capabilities, status] = await Promise.allSettled([
+            session.rpc.connectors.getCapabilities(), session.rpc.connectors.getStatus(),
+          ]);
+          if (capabilities.status === "fulfilled") result.session = capabilities.value.availability;
+          if (status.status === "fulfilled") {
+            result.sessionStatus = "checked";
+            result.sessionAccount = status.value.accountId ? "selected" : "not selected";
+            result.runtimeServers = status.value.runtimeServers.length;
+            if (status.value.runtimeServers.length) {
+              const counts: NonNullable<ConnectorDiagnostics["runtimeServerStates"]> = {};
+              for (const { status: state } of status.value.runtimeServers) counts[state] = (counts[state] ?? 0) + 1;
+              result.runtimeServerStates = counts;
+            }
+          } else result.sessionStatus = "error";
+        }
+        return result;
+      }
+      case "connectorInitialization": {
+        const entry = sessions.get(call.args[0]);
+        if (!entry) throw new Error("Copilot session is no longer open.");
+        return entry.connectors;
+      }
       case "open": {
         if (!client || stopping) throw new Error("Copilot is not connected.");
-        const [{ fusionTier, ...options }, definitions, resumeId] = call.args;
+        const [{ fusionTier, agentMode, managedConnectors, ...options }, definitions, resumeId] = call.args;
+        if (agentMode) {
+          const agent = new AcpSession(cliPath, { ...options, fusionTier }, definitions, {
+            permission: async (request) => await requestRenderer({
+              kind: "call", id: nextId++, method: "permission", args: [request],
+            }) as PermissionRequestResult,
+            tool: (name, args) => requestRenderer({ kind: "call", id: nextId++, method: "tool", args: [name, args] }),
+            event: (sessionId, event) => send({ kind: "event", sessionId, event }),
+            models: (options) => send({ kind: "models", options }),
+            disconnected: notifyCliDisconnected,
+          });
+          try {
+            const id = await agent.open(resumeId);
+            agentSessions.set(id, agent);
+            return id;
+          } catch (error) {
+            await agent.close();
+            throw error;
+          }
+        }
         let sessionId: string | undefined;
         const config: Parameters<CopilotClient["createSession"]>[0] = {
           ...options,
+          ...(managedConnectors && options.enableConfigDiscovery
+            ? { experiments: { flags: { MANAGED_MCP_SERVERS: true } } } : {}),
           tools: {
             availableTools: [
               ...definitions.map(({ name }) => `custom:${name}`),
@@ -159,19 +294,33 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             throw error;
           }
         }
+        const connectors = managedConnectors
+          ? await initializeConnectors(session, !!options.enableConfigDiscovery) : {};
         sessionId = session.sessionId;
-        sessions.set(sessionId, session);
+        sessions.set(sessionId, { session, mcpToolsAllowed: !!options.enableConfigDiscovery, connectors });
         return sessionId;
       }
       case "send": {
         const [sessionId, prompt] = call.args;
+        const agent = agentSessions.get(sessionId);
+        if (agent) return agent.send(prompt);
         // The RPC acknowledges submission. Session events and transport failure end the turn.
         await getSession(sessionId).send({ prompt });
         return;
       }
-      case "abort": await getSession(call.args[0]).abort(); return;
+      case "abort": {
+        const agent = agentSessions.get(call.args[0]);
+        if (agent) await agent.abort(); else await getSession(call.args[0]).abort();
+        return;
+      }
       case "close": {
         const [id] = call.args;
+        const agent = agentSessions.get(id);
+        if (agent) {
+          agentSessions.delete(id);
+          await agent.close();
+          return;
+        }
         const session = getSession(id);
         sessions.delete(id);
         await session.disconnect();
@@ -179,6 +328,12 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
       }
       case "model": {
         const [id, model, fusionTier] = call.args;
+        const agent = agentSessions.get(id);
+        if (agent) {
+          if (fusionTier) throw new Error("ACP Fusion tier changes require a new chat.");
+          await agent.setModel(model);
+          return;
+        }
         await getSession(id).setModel(model, fusionTier ? { fusionTier } : undefined);
         return;
       }
