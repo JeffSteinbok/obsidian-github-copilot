@@ -208,7 +208,7 @@ export class AcpSession {
     this.connection?.close();
     this.process?.stdin.end();
     this.process?.kill("SIGTERM");
-    const timer = this.process && setNodeTimeout(() => this.process?.kill("SIGKILL"), 5_000);
+    const timer = this.process && setNodeTimeout(this.process.kill.bind(this.process, "SIGKILL"), 5_000);
     timer?.unref();
     try {
       await this.gateway.close();
