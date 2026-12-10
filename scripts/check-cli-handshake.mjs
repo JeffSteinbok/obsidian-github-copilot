@@ -10,7 +10,7 @@ const [, , cli, transcript] = process.argv;
 if (cli === "--pinned-version") {
   const manifest = new URL("../node_modules/@microsoft/copilot-sdk/package.json", import.meta.url);
   const { copilotCliVersion } = JSON.parse(await readFile(manifest, "utf8"));
-  assert.match(copilotCliVersion, /^\d+\.\d+\.\d+$/);
+  assert.match(copilotCliVersion, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
   console.log(copilotCliVersion);
 } else {
   assert.ok(cli, "Pass the Copilot executable or npm-loader.js path.");

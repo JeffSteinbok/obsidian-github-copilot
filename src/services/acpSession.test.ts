@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpSession } from "./acpSession";
 
 const agent = `
 const readline = require("node:readline");
+require("node:fs").writeFileSync("agent.pid", String(process.pid));
 const send = (message) => process.stdout.write(JSON.stringify({jsonrpc:"2.0", ...message}) + "\\n");
 const rl = readline.createInterface({input:process.stdin});
 rl.on("line", (line) => {
@@ -41,6 +42,24 @@ rl.on("line", (line) => {
   } else if (m.method === "session/set_config_option") send({id:m.id,result:{configOptions:[]}});
 });
 `;
+
+it("waits for the ACP process to exit before closing", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "gcv-acp-test-"));
+  const path = join(directory, "agent.js");
+  await writeFile(path, agent);
+  const callbacks = { permission: vi.fn(), tool: vi.fn(), event: vi.fn(), models: vi.fn(), disconnected: vi.fn() };
+  const session = new AcpSession(path, { workingDirectory: directory }, [], callbacks);
+  try {
+    await session.open();
+    const pid = Number(await readFile(join(directory, "agent.pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).not.toThrow();
+    await session.close();
+    expect(() => process.kill(pid, 0)).toThrow();
+  } finally {
+    await session.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it("handles ACP updates, stop reasons and cancellation", async () => {
   const directory = await mkdtemp(join(tmpdir(), "gcv-acp-test-"));

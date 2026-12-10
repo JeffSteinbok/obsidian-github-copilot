@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Readable, Writable } from "node:stream";
+import { clearTimeout as clearNodeTimeout, setTimeout as setNodeTimeout } from "node:timers";
 import { ClientApp, ndJsonStream, PROTOCOL_VERSION, type ClientConnection, type NewSessionResponse, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
 import type { PermissionRequest, PermissionRequestResult, SessionEvent } from "@microsoft/copilot-sdk";
 import { AcpMcpGateway } from "./acpMcpGateway";
@@ -22,6 +23,7 @@ function envelope() {
 export class AcpSession {
   private readonly gateway: AcpMcpGateway;
   private process?: ChildProcessWithoutNullStreams;
+  private processClosed?: Promise<void>;
   private connection?: ClientConnection;
   private sessionId?: string;
   private modelOption?: string;
@@ -49,6 +51,7 @@ export class AcpSession {
       cwd: this.options.workingDirectory, env: process.env, windowsHide: true,
     });
     this.process = child;
+    this.processClosed = new Promise((resolve) => child.once("close", () => resolve()));
     child.stderr.resume();
     child.stdin.on("error", () => { if (!this.stopped) this.callbacks.disconnected(); });
     child.once("error", () => { if (!this.stopped) this.callbacks.disconnected(); });
@@ -205,6 +208,16 @@ export class AcpSession {
     this.connection?.close();
     this.process?.stdin.end();
     this.process?.kill("SIGTERM");
-    await this.gateway.close();
+    const timer = this.process && setNodeTimeout(() => this.process?.kill("SIGKILL"), 5_000);
+    timer?.unref();
+    try {
+      await this.gateway.close();
+    } finally {
+      try {
+        await this.processClosed;
+      } finally {
+        if (timer) clearNodeTimeout(timer);
+      }
+    }
   }
 }
