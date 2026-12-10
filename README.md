@@ -23,6 +23,8 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 - **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts for creating notes, appending text, and replacing one exact passage. Full and near-full note replacements always require approval. Passage edits return the first 60,000 characters of the previous note in the tool result and indicate any truncation. Appends return only the updated path.
 - **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.
 - **Your Copilot setup** — optionally discovers MCP servers from `~/.copilot`. Executable path overrides are stored on the current device. After upgrading, other devices auto-detect the CLI and Node.js until you set an override on each device.
+- **GitHub cloud connectors (preview)** — in Vault mode, enable both **Use my Copilot configuration** and **GitHub cloud connectors** to load services already connected through GitHub. Start a new chat after changing settings. Availability depends on your GitHub account, runtime, and organization policy; connector tools use the normal approval prompts.
+- **Agent mode (preview)** — opt in under plugin settings to use the public Copilot CLI ACP interface. The model picker is populated from the agent's advertised options after the first message; Fusion appears only if advertised.
 
 ## Requirements
 
@@ -59,6 +61,7 @@ npm run test:coverage    # full source coverage and regression thresholds
 npm run build
 npm run test:sdk          # optional: real signed-in CLI, connects and lists models
 npm run test:sdk -- --send # also sends one synthetic prompt; may use Copilot credits
+npm run test:sdk -- --connectors # also checks cloud connector diagnostics
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance.
@@ -66,6 +69,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 ## Troubleshooting
 
 ### Diagnostic logs
+
+For cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check cloud connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, server states, and MCP tool allowlist. Send a message first to check an active chat. This is a read-only check; it does not enable connectors or expose account IDs, credentials, or connector names.
 
 1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
 2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. Enabled levels can also report errors in Obsidian's developer console. **Off** disables logging.
@@ -116,7 +121,8 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 - The plugin requires a GitHub account with an active Copilot subscription. It sends requests through your local Copilot CLI. Prompts, selected text and information the agent reads may be sent to the Copilot service. When enabled, the current-note toggle attaches the note path to new messages.
 - The plugin writes diagnostic logs outside the vault to the local log folder shown in settings. It also writes a temporary SDK host script to the operating system's temporary directory when connecting to the CLI.
-- The CLI runs with your vault as its working directory. Chat sessions expose the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. The vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in chat sessions.
+- The CLI runs with your vault as its working directory. Vault mode exposes the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. Opting into cloud connectors also makes already-connected GitHub connector tools available when supported. Vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in Vault mode.
+- Agent mode uses the CLI's broader built-in capabilities and configuration, including possible file and shell access outside the vault-tool restrictions. ACP permission requests are presented for approval when supported by the agent. The Vault mode configuration-discovery toggle, custom instructions, and vault-tool path protections do not constrain the CLI's own tools. Use Agent mode only if you trust the CLI and its configuration.
 - Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. To replace all or nearly all of a note, use full content replacement, which always prompts. The edit tool treats a passage covering at least 90% of the normalized note length as a full replacement. For this check it removes a leading byte order mark (BOM), converts line endings to LF, applies Unicode NFC, and trims surrounding whitespace on both strings. Passage edits still require an exact match in the original note. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
 - Assistant Markdown is sanitized and rendered independently of Obsidian's Markdown processors. Remote Markdown images appear as links and only open when clicked.
 
@@ -124,7 +130,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 #### Process launch
 
-- The plugin uses `child_process` to start a separate Node.js host, which starts the Copilot CLI. Both launch without a shell.
+- The plugin uses `child_process` to start a separate Node.js host, which starts the Copilot CLI. In Agent mode the host also starts an ACP CLI process and a local vault-tool gateway. Processes launch without a shell.
 
 #### Filesystem access
 

@@ -8,6 +8,7 @@ import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { errorCode, type Logger } from "./logger";
 import { failure, SdkFailure, startupIssue } from "./errors";
 import { isMessage, type Reply, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
+import type { ModelOption } from "./models";
 
 declare const GCV_SDK_HOST: string;
 
@@ -15,6 +16,7 @@ interface Callbacks {
   permission(request: PermissionRequest): Promise<PermissionRequestResult>;
   tool(name: string, args: unknown): Promise<unknown>;
   event(sessionId: string, event: SessionEvent): void;
+  models?(options: ModelOption[]): void;
   failed(error: Error): void;
   disconnected?(): void;
 }
@@ -157,6 +159,8 @@ export class SdkBridge {
     if (this.closed) return;
     if (message.kind === "event") {
       this.dispatchEvent(() => this.callbacks.event(message.sessionId, message.event));
+    } else if (message.kind === "models") {
+      this.dispatchEvent(() => this.callbacks.models?.(message.options));
     } else if (message.kind === "disconnected") {
       this.dispatchEvent(() => this.callbacks.disconnected?.());
     } else if (message.kind === "reply") {

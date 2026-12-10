@@ -97,6 +97,9 @@ export class CopilotService {
       event: (sessionId, event) => {
         if (this.client === client && this.session === sessionId && this.acceptingEvents) this.onEvent(event);
       },
+      models: (options) => {
+        if (this.client === client && this.getSettings().agentMode) this.store.setState({ models: options });
+      },
       tool: async (name, args) => {
         const handler = tools.get(name);
         if (this.client !== client || !this.acceptingEvents || !handler) throw new Error("Vault tool is unavailable.");
@@ -111,7 +114,7 @@ export class CopilotService {
     this.client = client;
     try {
       const { version, authenticated, login, catalog } = await this.withTimeout(
-        client.call("connect", { cliPath, workingDirectory: this.vaultPath }), this.timeoutMs, "Connecting to the Copilot CLI",
+        client.call("connect", { cliPath, workingDirectory: this.vaultPath, managedConnectors: settings.managedConnectors && !settings.agentMode }), this.timeoutMs, "Connecting to the Copilot CLI",
       );
       if (this.disposed || this.client !== client) return;
       this.store.setState({ cliVersion: safeVersion(version), nodeVersion: client.nodeVersion });
@@ -119,7 +122,7 @@ export class CopilotService {
       this.store.setState({
         connection: "ready",
         login,
-        models: buildModelOptions(catalog),
+        models: settings.agentMode ? [] : buildModelOptions(catalog),
       });
       this.logger.log("info", "connection.ready", { desktop: Boolean(process.versions.electron), modelCount: this.store.getState().models.length });
     } catch (err) {
@@ -141,6 +144,23 @@ export class CopilotService {
     return this.reconnectPromise ??= this.shutdown().then(() => this.startConnection()).finally(() => {
       this.reconnectPromise = undefined;
     });
+  }
+
+  async connectorDiagnostics() {
+    const client = this.client;
+    if (!client || this.store.getState().connection !== "ready") throw new Error("Copilot is not connected.");
+    const result = await this.withTimeout(
+      client.call("connectorDiagnostics", this.session), this.timeoutMs, "Checking cloud connectors",
+    );
+    if (client !== this.client) throw new Error("Copilot disconnected while checking cloud connectors.");
+    this.logger.log("debug", "connectors.diagnostics", {
+      authType: result.authType, discovery: result.discovery, accountCount: result.accountCount,
+      matchingAccounts: result.matchingAccounts, catalog: result.catalog, connectedCount: result.connectedCount,
+      session: result.session, sessionStatus: result.sessionStatus,
+      sessionMcpToolsAllowed: result.sessionMcpToolsAllowed, sessionAccount: result.sessionAccount,
+      runtimeServers: result.runtimeServers,
+    });
+    return result;
   }
 
   private async getSession(): Promise<string> {
@@ -184,6 +204,13 @@ export class CopilotService {
         }
         if (this.client !== client) throw new Error("Copilot disconnected while opening a session.");
         this.session = session;
+        if (options.managedConnectors && !options.agentMode) {
+          const result = await this.withTimeout(
+            client.call("connectorInitialization", session), this.timeoutMs, "Checking cloud connectors",
+          );
+          if (this.client !== client) throw new Error("Copilot disconnected while checking cloud connectors.");
+          if (result.warning) chatActions.addMessage(this.store, { role: "notice", content: result.warning });
+        }
         if (this.getSettings().model !== model) this.sessionRefresh ??= "resume";
       } while (this.sessionRefresh && !this.newChatPromise);
       if (this.contextReset) {
@@ -259,8 +286,13 @@ export class CopilotService {
   }
 
   private classifyTurn(error: unknown): CopilotError {
-    return classifyError(error instanceof TimeoutError ? failure("timeout", { seconds: error.seconds }) : error,
+    const result = classifyError(error instanceof TimeoutError ? failure("timeout", { seconds: error.seconds }) : error,
       "turn", this.lastFailureKind === "transport");
+    const detail = serializeError(error);
+    if (this.getSettings().agentMode && result.kind === "unknown" && detail.info.phase === "open" && detail.message) {
+      result.message = `ACP could not open the chat: ${detail.message.replace(/\p{Cc}/gu, " ").slice(0, 1000)}`;
+    }
+    return result;
   }
 
   private logFailure(error: CopilotError): void {

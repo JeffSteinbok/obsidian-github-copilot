@@ -3,7 +3,7 @@ import { createChatStore } from "../store/chatStore";
 import { createVaultTools } from "../tools/vaultTools";
 import { DEFAULT_SETTINGS } from "../types/settings";
 import { CopilotService, TimeoutError, type CopilotDependencies } from "./CopilotService";
-import { failure } from "./errors";
+import { failure, SdkFailure } from "./errors";
 import { Logger } from "./logger";
 
 type CreateBridge = CopilotDependencies["createBridge"];
@@ -79,6 +79,66 @@ it("connects once, opens a session lazily, and reuses it across turns", async ()
   ]);
   await service.send("Next");
   expect(bridge.call.mock.calls.filter(([method]) => method === "open")).toHaveLength(1);
+  await service.dispose();
+});
+
+it("shows ACP open errors locally without logging their details", async () => {
+  const { store, service, settings, log } = make();
+  settings.agentMode = true;
+  await service.connect();
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "open") throw new SdkFailure("Specific agent error", { phase: "open", rpcCode: -32603 });
+  });
+  await service.send("Hello");
+  expect(store.getState().messages.at(-1)?.content).toContain("Specific agent error");
+  expect(JSON.stringify(log.mock.calls)).not.toContain("Specific agent error");
+  await service.dispose();
+});
+
+it("shows a connector initialization warning without blocking the chat", async () => {
+  const { store, service, settings } = make();
+  settings.managedConnectors = true;
+  settings.loadUserConfig = true;
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "connect") return { version: "1.0", authenticated: true, catalog: { models: [] } };
+    if (method === "open") return "session-1";
+    if (method === "connectorInitialization") return { warning: "Cloud connectors are disabled." };
+  });
+  await service.connect();
+  await service.send("Hello");
+  expect(bridge.call).toHaveBeenCalledWith("connect", expect.objectContaining({ managedConnectors: true }));
+  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Hello");
+  expect(store.getState().messages).toContainEqual(expect.objectContaining({ role: "notice", content: "Cloud connectors are disabled." }));
+  await service.dispose();
+});
+
+it("reports connector diagnostics for the active chat without logging identifiers", async () => {
+  const { service, log } = make();
+  await expect(service.connectorDiagnostics()).rejects.toThrow("not connected");
+  await service.connect();
+  await service.send("Hello");
+  bridge.call.mockImplementation(async (method: string) => {
+    if (method === "connectorDiagnostics") return {
+      authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
+      catalog: "checked", connectedCount: 1, session: "enabled", sessionStatus: "checked",
+      sessionAccount: "selected", runtimeServers: 1, runtimeServerStates: { connected: 1 },
+    };
+  });
+  expect(await service.connectorDiagnostics()).toMatchObject({ connectedCount: 1 });
+  expect(bridge.call).toHaveBeenCalledWith("connectorDiagnostics", "session-1");
+  expect(log).toHaveBeenCalledWith("debug", "connectors.diagnostics", expect.objectContaining({ connectedCount: 1 }));
+  await service.dispose();
+});
+
+it("uses ACP model updates only when Agent mode is active", async () => {
+  const { service, store, settings } = make();
+  await service.connect();
+  const models = [{ value: "auto", label: "Auto", group: "auto" as const }];
+  bridge.callbacks!.models?.(models);
+  expect(store.getState().models).not.toEqual(models);
+  settings.agentMode = true;
+  bridge.callbacks!.models?.(models);
+  expect(store.getState().models).toEqual(models);
   await service.dispose();
 });
 

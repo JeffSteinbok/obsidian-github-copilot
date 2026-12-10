@@ -10,18 +10,26 @@ import { type PluginContextValue } from "./context";
 
 afterEach(cleanup);
 
-function setup() {
+function setup(agentMode = false) {
   const app = new App();
   app.workspace.getActiveFile.mockReturnValue(new TFile("notes/Today.md"));
   const store = createChatStore({ connection: "ready", models: [{ value: "auto", label: "Auto", group: "auto" }] });
   const service = { send: vi.fn().mockResolvedValue(true), stop: vi.fn(), newChat: vi.fn(), setModel: vi.fn(), resolvePermission: vi.fn(), reconnect: vi.fn(), retry: vi.fn() };
   const context = {
-    app, store, service, pluginVersion: "0.1.1", settings: () => DEFAULT_SETTINGS,
+    app, store, service, pluginVersion: "0.1.1", settings: () => ({ ...DEFAULT_SETTINGS, agentMode }),
     updateSettings: vi.fn(async () => {}), openSettings: vi.fn(),
   } as unknown as PluginContextValue;
   const view = mount((container) => new ChatPanel(container, context));
   return { app, store, service, view, context };
 }
+
+it("explains when ACP models will load and when they are unavailable", () => {
+  const { store } = setup(true);
+  store.setState({ models: [] });
+  expect(screen.getByRole("button", { name: "Start a chat to load models" })).toBeDisabled();
+  store.setState({ messages: [{ id: "u", role: "user", content: "Hello", toolCalls: [] }] });
+  expect(screen.getByRole("button", { name: "Models unavailable" })).toBeDisabled();
+});
 
 it("uses a suggestion as an editable draft and includes the active note", async () => {
   const user = userEvent.setup();
@@ -40,6 +48,20 @@ it("lets the user disable note context before sending", async () => {
   await user.click(screen.getByRole("button", { name: "Today" }));
   await user.type(screen.getByRole("textbox"), "Question{Enter}");
   expect(service.send).toHaveBeenCalledWith("Question", { includeActiveNote: false });
+});
+
+it("routes header controls and saves the selected model", async () => {
+  const user = userEvent.setup();
+  const { service, context, store } = setup();
+  store.setState({ messages: [{ id: "u", role: "user", content: "Hello", toolCalls: [] }] });
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.click(screen.getByRole("button", { name: "Settings" }));
+  expect(service.newChat).toHaveBeenCalledOnce();
+  expect(context.openSettings).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: /default model/i }));
+  await user.click(screen.getByRole("option", { name: "Auto" }));
+  expect(context.updateSettings).toHaveBeenCalledWith({ model: "auto" });
+  expect(service.setModel).toHaveBeenCalledWith("auto");
 });
 
 it("shows connection failures and invokes reconnect", async () => {

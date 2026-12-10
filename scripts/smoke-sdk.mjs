@@ -81,6 +81,13 @@ try {
       "The CLI did not return the fixture note text.");
     console.log("The model read the temporary vault note and returned its text.");
   }
+  if (process.argv.includes("--connectors")) {
+    const diagnostics = await plugin.service.connectorDiagnostics();
+    assert.ok(["enabled", "disabled", "unavailable", "error"].includes(diagnostics.discovery));
+    assert.ok(["enabled", "disabled", "unavailable", "no active chat", "error"].includes(diagnostics.session));
+    if (process.argv.includes("--send")) assert.notEqual(diagnostics.session, "no active chat");
+    console.log("Cloud connector diagnostics:", JSON.stringify(diagnostics));
+  }
 } finally {
   try {
     await plugin.service?.dispose();

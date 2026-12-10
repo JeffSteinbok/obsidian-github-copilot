@@ -7,6 +7,7 @@ import { resolveCliPath, resolveNodePath, type PathResolution } from "../service
 import { LOG_LEVELS, logDirectory } from "../services/logger";
 import { FALLBACK_MODEL_OPTIONS, labelFor } from "../services/models";
 import type { ChatState } from "../store/chatStore";
+import type { ConnectorDiagnostics } from "../services/sdkProtocol";
 
 export function statusText(state: Pick<ChatState, "connection" | "connectionError" | "nodeVersion" | "cliVersion" | "login">): string {
   const versions = [
@@ -19,8 +20,24 @@ export function statusText(state: Pick<ChatState, "connection" | "connectionErro
   return state.connection !== "ready" && versions.length ? `${status} (${versions.join(" · ")})` : status;
 }
 
+export function connectorDiagnosticsText(result: ConnectorDiagnostics): string {
+  const accounts = result.accountCount === undefined ? "unknown" :
+    `${result.matchingAccounts ?? "unknown"} matching of ${result.accountCount} eligible`;
+  const catalog = result.catalog === "checked" ? `${result.connectedCount} connected` : result.catalog;
+  const servers = result.runtimeServerStates
+    ? `${result.runtimeServers} (${Object.entries(result.runtimeServerStates).map(([state, count]) => `${state}: ${count}`).join(", ")})`
+    : result.runtimeServers;
+  return [
+    `Discovery: ${result.discovery} · Authentication: ${result.authType}`,
+    `Accounts: ${accounts} · Services: ${catalog}`,
+    `Chat: ${result.session}${result.sessionMcpToolsAllowed === undefined ? "" : ` · MCP tools: ${result.sessionMcpToolsAllowed ? "allowed" : "not allowed"}`}`,
+    result.sessionStatus === "checked" ? `Chat account: ${result.sessionAccount} · Servers: ${servers}` : `Chat status: ${result.sessionStatus}`,
+  ].join("\n");
+}
+
 export class CopilotVaultSettingTab extends PluginSettingTab {
   private unsubscribeStatus?: () => void;
+  private statusGeneration = 0;
 
   constructor(app: App, private readonly plugin: GitHubCopilotVaultPlugin) {
     super(app, plugin);
@@ -38,6 +55,17 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         type: "group",
         heading: "Connection",
         items: [
+          {
+            name: "Agent mode (ACP preview)",
+            desc: "Opt in to Copilot CLI agent tools, which can access files and run commands beyond vault tools. ACP does not enforce this plugin's system instructions or configuration-discovery setting. Start a new chat after changing this setting.",
+            render: (setting) => {
+              setting.addToggle((toggle) => toggle.setValue(plugin.settings.agentMode).onChange(async (value) => {
+                await plugin.updateSettings({ agentMode: value });
+                await plugin.service.newChat();
+                await plugin.service.reconnect();
+              }));
+            },
+          },
           {
             name: "Node.js path",
             desc: "Leave empty to auto-detect, or enter the full path to standalone Node.js 22.12 or newer.",
@@ -81,11 +109,21 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Use my Copilot configuration",
-            desc: "Discover your MCP servers from ~/.copilot. Applies to new chats.",
+            desc: "Vault mode only: discover your MCP servers from ~/.copilot. ACP manages its own configuration. Applies to new chats.",
             render: (setting) => {
               setting.addToggle((toggle) => toggle.setValue(plugin.settings.loadUserConfig).onChange(async (value) => {
                 await plugin.updateSettings({ loadUserConfig: value });
                 plugin.service.markSessionStale();
+              }));
+            },
+          },
+          {
+            name: "GitHub cloud connectors (preview)",
+            desc: "Vault mode: load your already-connected GitHub cloud connectors into new chats. Requires Use my Copilot configuration, a supported GitHub account, and connector availability. MCP tool calls may share data with connector services and require approval. Changing this reconnects Copilot.",
+            render: (setting) => {
+              setting.addToggle((toggle) => toggle.setValue(plugin.settings.managedConnectors).onChange(async (value) => {
+                await plugin.updateSettings({ managedConnectors: value });
+                await plugin.service.reconnect();
               }));
             },
           },
@@ -105,12 +143,12 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Default model",
-            desc: "Includes Copilot Fusion tiers. You can also switch from the chat panel.",
+            desc: "Vault mode includes available Copilot Fusion tiers. Agent mode shows ACP models after opening a chat; ACP may list Auto without identifying Fusion or its tier.",
             render: (setting) => {
               setting.addDropdown((dropdown) => {
                 dropdown.addOption("", "Default");
                 const { models } = plugin.store.getState();
-                const options = models.length ? models : FALLBACK_MODEL_OPTIONS;
+                const options = models.length || plugin.settings.agentMode ? models : FALLBACK_MODEL_OPTIONS;
                 for (const option of options) dropdown.addOption(option.value, option.label);
                 const selected = plugin.settings.model;
                 if (selected && !options.some((option) => option.value === selected)) {
@@ -125,7 +163,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Custom instructions",
-            desc: "Added to every chat, e.g. your note conventions or preferred tone.",
+            desc: "Added to Vault mode chats. ACP does not currently support these instructions.",
             render: (setting) => {
               setting.addTextArea((textarea) => {
                 textarea.setValue(plugin.settings.customInstructions)
@@ -164,6 +202,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
   }
 
   override hide(): void {
+    this.statusGeneration++;
     this.unsubscribeStatus?.();
     this.unsubscribeStatus = undefined;
     super.hide();
@@ -171,20 +210,50 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
 
   private renderStatus(setting: Setting): void {
     this.unsubscribeStatus?.();
+    const generation = ++this.statusGeneration;
+    let diagnostic = "";
+    let checking = false;
+    let checkSequence = 0;
     const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
       setting.setDesc(statusText(state));
+      if (diagnostic) setting.descEl.createDiv({ cls: "gcv-connector-status", text: diagnostic });
       setting.controlEl.empty();
       const stateIcons = { ready: "check-circle-2", error: "alert-triangle", starting: "loader", idle: "info" };
       const icon = setting.controlEl.createSpan({ cls: state.connection === "starting" ? "gcv-spin" : undefined });
       icon.setAttribute("aria-hidden", "true");
       setIcon(icon, stateIcons[state.connection]);
+      if (state.connection === "ready") {
+        setting.addButton((button) => button.setButtonText("Check cloud connectors").onClick(async () => {
+          if (checking) return;
+          checking = true;
+          const sequence = ++checkSequence;
+          diagnostic = "Checking cloud connectors…";
+          render(this.plugin.store.getState());
+          try {
+            const result = await this.plugin.service.connectorDiagnostics();
+            if (generation !== this.statusGeneration || sequence !== checkSequence) return;
+            diagnostic = connectorDiagnosticsText(result);
+          } catch {
+            if (generation !== this.statusGeneration || sequence !== checkSequence) return;
+            diagnostic = "Cloud connector check failed. Reconnect and try again.";
+          } finally {
+            if (sequence === checkSequence) checking = false;
+          }
+          render(this.plugin.store.getState());
+        }));
+      }
       if (state.connectionError) this.addActions(setting, state.connectionError);
     };
     setting.settingEl.addClass("gcv-settings-status");
     render(this.plugin.store.getState());
     this.unsubscribeStatus = this.plugin.store.subscribe((state, previous) => {
+      if (state.connection !== previous.connection) {
+        diagnostic = "";
+        checking = false;
+        checkSequence++;
+      }
       if (state.connection !== previous.connection || state.connectionError !== previous.connectionError ||
-          state.cliVersion !== previous.cliVersion || state.nodeVersion !== previous.nodeVersion) render(state);
+          state.cliVersion !== previous.cliVersion || state.nodeVersion !== previous.nodeVersion || state.login !== previous.login) render(state);
     });
   }
 
