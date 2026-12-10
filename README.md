@@ -1,3 +1,5 @@
+**Beta:** This plugin is still in beta, and not all the kinks have been worked out yet.
+
 # GitHub Copilot Vault Agent
 
 **This is an unofficial community plugin. It is not affiliated with or endorsed by GitHub or GitHub Copilot.**
