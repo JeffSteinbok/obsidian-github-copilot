@@ -28,6 +28,12 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 - **GitHub cloud connectors (preview)** — in Vault mode, enable both **Use my Copilot configuration** and **GitHub cloud connectors** to load services already connected through GitHub. Start a new chat after changing settings. Availability depends on your GitHub account, runtime, and organization policy; connector tools use the normal approval prompts.
 - **Agent mode (preview)** — opt in under plugin settings to use the public Copilot CLI ACP interface. The model picker is populated from the agent's advertised options after the first message; Fusion appears only if advertised.
 
+## Known limitations
+
+- The plugin does not provide an OAuth sign-in flow for regular MCP servers, including in Agent mode. Whether an existing CLI sign-in works in Agent mode has not been verified. See [#47](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/47).
+- The plugin reads Copilot CLI configuration, not VS Code's MCP configuration.
+- Obsidian Mobile is not supported. The plugin has only been tested on macOS so far.
+
 ## Requirements
 
 - Obsidian 1.14.4 or later on desktop. Obsidian Mobile is not supported.
