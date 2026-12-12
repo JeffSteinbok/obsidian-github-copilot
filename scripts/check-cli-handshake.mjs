@@ -1,24 +1,93 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { diff } from "node:util";
 import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 
-const [, , cli, transcript] = process.argv;
-if (cli === "--pinned-version") {
+if (import.meta.main) await main();
+
+async function pinnedVersion() {
   const manifest = new URL("../node_modules/@microsoft/copilot-sdk/package.json", import.meta.url);
   const { copilotCliVersion } = JSON.parse(await readFile(manifest, "utf8"));
   assert.match(copilotCliVersion, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-  console.log(copilotCliVersion);
-} else {
-  assert.ok(cli, "Pass the Copilot executable or npm-loader.js path.");
-  await checkHandshake(resolve(cli), transcript && resolve(transcript));
+  return copilotCliVersion;
 }
 
-async function checkHandshake(cliPath, transcriptPath) {
+async function main() {
+  const [, , cli, transcript] = process.argv;
+  if (cli === "--pinned-version") {
+    console.log(await pinnedVersion());
+    return;
+  }
+  assert.ok(cli, "Pass the Copilot executable or npm-loader.js path.");
+  const pin = transcript === "--compare-pinned" ? await pinnedVersion() : undefined;
   const home = await mkdtemp(join(tmpdir(), "gcv-cli-handshake-"));
+  const compare = transcript === "--compare" || pin !== undefined;
+  const recording = compare ? join(home, "actual.jsonl") : transcript && resolve(transcript);
+  try {
+    await checkHandshake(resolve(cli), recording, home);
+  } finally {
+    try {
+      // A rejected connection can still give us a useful partial transcript.
+      if (compare) await compareHandshake(recording, pin);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+}
+
+async function compareHandshake(recording, pin) {
+  const fixtures = fileURLToPath(new URL("../test/fixtures/cli-transcripts/", import.meta.url));
+  const baseline = selectTranscript(await readdir(fixtures), pin);
+  if (!baseline) {
+    console.log(`No transcript for SDK pin ${pin}. Checking handshake assertions only.`);
+    return;
+  }
+  const expected = await readFile(join(fixtures, baseline), "utf8");
+  const actual = await readFile(recording, "utf8").catch((error) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  const changes = handshakeDiff(expected, actual);
+  if (changes) {
+    console.error(`Signed-out CLI handshake changed:\n--- ${baseline}\n+++ observed\n${changes}`);
+    process.exitCode = 1;
+  }
+}
+
+export function selectTranscript(files, pin) {
+  if (pin !== undefined) return files.find((name) => name === `${pin}.jsonl`);
+  const versions = files.filter((name) => /^\d+\.\d+\.\d+\.jsonl$/.test(name));
+  assert.ok(versions.length, "No versioned CLI transcripts found.");
+  return versions.sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+}
+
+function frames(text) {
+  const messages = [];
+  for (const line of text.trim().split("\n").filter(Boolean)) {
+    const frame = JSON.parse(line);
+    // Notifications have no request ID and do not participate in the handshake.
+    if (frame.id === undefined && frame.method !== undefined) continue;
+    // The CLI release changes independently of the protocol.
+    if (frame.method === "status.get" && typeof frame.result?.version === "string") {
+      frame.result.version = "<version>";
+    }
+    messages.push(frame);
+  }
+  // Status and auth run concurrently. Keep each request and reply together.
+  return messages.sort((a, b) => a.id - b.id).map((frame) => JSON.stringify(frame));
+}
+
+export function handshakeDiff(expected, actual) {
+  const edits = diff(frames(actual), frames(expected));
+  if (edits.every(([kind]) => kind === 0)) return "";
+  return edits.map(([kind, line]) => `${kind === 0 ? " " : kind > 0 ? "+" : "-"}${line}`).join("\n");
+}
+
+async function checkHandshake(cliPath, transcriptPath, home) {
   const timeout = new AbortController();
   const proxy = fileURLToPath(new URL("../test/fixtures/fake-copilot-cli.js", import.meta.url));
   const launcher = transcriptPath ? { path: process.execPath, args: [proxy, "--proxy", cliPath] }
@@ -26,7 +95,8 @@ async function checkHandshake(cliPath, transcriptPath) {
   // Start with an empty home and pass only the environment needed to spawn the CLI.
   const { PATH, SystemRoot, WINDIR } = process.env;
   const env = {
-    PATH, SystemRoot, WINDIR, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    PATH, SystemRoot, WINDIR, HOME: home, COPILOT_HOME: join(home, ".copilot"),
+    USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home, GIT_CONFIG_NOSYSTEM: "1",
     ...(transcriptPath ? { FAKE_CLI_TRANSCRIPT: transcriptPath } : {}),
   };
@@ -52,10 +122,6 @@ async function checkHandshake(cliPath, transcriptPath) {
     ]);
   } finally {
     timeout.abort();
-    try {
-      await client.forceStop();
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
+    await client.forceStop();
   }
 }
