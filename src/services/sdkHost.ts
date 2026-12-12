@@ -39,17 +39,17 @@ async function initializeConnectors(session: CopilotSession, mcpToolsAllowed: bo
       return { warning: `GitHub cloud connectors became ${status.availability} while loading.` };
     }
     if (!status.runtimeServers.length) {
-      return { warning: "GitHub found connected services but no connector servers are ready yet. Send a message, then check cloud connectors in Settings." };
+      return { warning: "GitHub found connected services but no connector servers are ready yet. Send a message, then select Check MCP and connectors in Settings." };
     }
     const states = status.runtimeServers.map(({ status: state }) => state);
     if (states.some((state) => state === "failed" || state === "needs_auth" || state === "stopped" || state === "disabled")) {
       const counts = [...new Set(states)].map((state) => `${state}: ${states.filter((item) => item === state).length}`).join(", ");
-      return { warning: `Some GitHub cloud connectors are not ready (${counts}). Send a message, then check cloud connectors in Settings.` };
+      return { warning: `Some GitHub cloud connectors are not ready (${counts}). Send a message, then select Check MCP and connectors in Settings.` };
     }
     return {};
   } catch (error) {
     const { info } = serializeError(error);
-    return { warning: `GitHub cloud connectors failed while ${stage}${info.rpcCode === undefined ? "" : ` (RPC ${info.rpcCode})`}. Check cloud connectors in Settings.` };
+    return { warning: `GitHub cloud connectors failed while ${stage}${info.rpcCode === undefined ? "" : ` (RPC ${info.rpcCode})`}. Select Check MCP and connectors in Settings.` };
   }
 }
 
@@ -178,7 +178,7 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
         const [sessionId] = call.args;
         const result: ConnectorDiagnostics = {
           authType: "unknown", discovery: "error", catalog: "not-checked",
-          session: sessionId ? "error" : "no active chat", sessionStatus: "not-checked",
+          session: sessionId ? "error" : "no active chat", sessionStatus: "not-checked", mcpStatus: "not-checked",
         };
         const [authResult, accountsResult] = await Promise.allSettled([
           client.getAuthStatus(), client.rpc.connectors.getAccounts(),
@@ -214,12 +214,25 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             }
           }
         }
-        if (sessionId) {
+        if (sessionId && agentSessions.has(sessionId)) {
+          result.session = "unavailable";
+        } else if (sessionId) {
           const session = getSession(sessionId);
           result.sessionMcpToolsAllowed = sessions.get(sessionId)?.mcpToolsAllowed;
-          const [capabilities, status] = await Promise.allSettled([
-            session.rpc.connectors.getCapabilities(), session.rpc.connectors.getStatus(),
+          const [capabilities, status, mcp] = await Promise.allSettled([
+            session.rpc.connectors.getCapabilities(), session.rpc.connectors.getStatus(), session.rpc.mcp.listConfigured(),
           ]);
+          if (mcp.status === "fulfilled") {
+            const counts: Record<string, number> = {};
+            const known = ["connected", "failed", "needs-auth", "pending", "disabled", "stopped", "not_configured"];
+            for (const server of mcp.value.servers) {
+              const status = server.enabled ? server.live?.status : "disabled";
+              const state = status && known.includes(status) ? status : "unobserved";
+              counts[state] = (counts[state] ?? 0) + 1;
+            }
+            result.mcpStatus = "checked";
+            result.mcpServerStates = counts;
+          } else result.mcpStatus = "error";
           if (capabilities.status === "fulfilled") result.session = capabilities.value.availability;
           if (status.status === "fulfilled") {
             result.sessionStatus = "checked";
@@ -262,8 +275,11 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           }
         }
         let sessionId: string | undefined;
+        const disabledServers = options.enableConfigDiscovery
+          ? [] : Object.keys((await client.rpc.mcp.config.list()).servers);
         const config: Parameters<CopilotClient["createSession"]>[0] = {
           ...options,
+          mcp: { disabledServers },
           ...(managedConnectors && options.enableConfigDiscovery
             ? { experiments: { flags: { MANAGED_MCP_SERVERS: true } } } : {}),
           tools: {

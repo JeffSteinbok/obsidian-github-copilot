@@ -117,8 +117,8 @@ it("drives the real SDK host through create, model switch, send, abort, detach a
     expect.arrayContaining(["--headless", "--no-auto-update", "--stdio"]),
   );
   expect(methods.filter((entry) => !/^(start |args |model )/.test(entry))).toEqual([
-    "connect", "status.get", "auth.getStatus", "models.list", "session.create", "session.model.switchTo",
-    "session.send", "session.abort", "session.detach", "session.resume", "session.detach", "runtime.shutdown",
+    "connect", "status.get", "auth.getStatus", "models.list", "mcp.config.list", "session.create", "session.model.switchTo",
+    "session.send", "session.abort", "session.detach", "mcp.config.list", "session.resume", "session.detach", "runtime.shutdown",
   ]);
 });
 

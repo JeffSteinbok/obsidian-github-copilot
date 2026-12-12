@@ -72,7 +72,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 
 ### Diagnostic logs
 
-For cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check cloud connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, server states, and MCP tool allowlist. Send a message first to check an active chat. This is a read-only check; it does not enable connectors or expose account IDs, credentials, or connector names.
+For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names; a server without a live observation may show `not_configured`. The plugin reads Copilot CLI configuration, not VS Code's MCP configuration. MCP servers requiring OAuth sign-in cannot currently be signed in through the plugin.
 
 1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
 2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. Enabled levels can also report errors in Obsidian's developer console. **Off** disables logging.

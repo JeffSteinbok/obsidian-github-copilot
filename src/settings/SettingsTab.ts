@@ -27,11 +27,16 @@ export function connectorDiagnosticsText(result: ConnectorDiagnostics): string {
   const servers = result.runtimeServerStates
     ? `${result.runtimeServers} (${Object.entries(result.runtimeServerStates).map(([state, count]) => `${state}: ${count}`).join(", ")})`
     : result.runtimeServers;
+  const mcp = result.mcpStatus === "checked"
+    ? Object.entries(result.mcpServerStates ?? {}).map(([state, count]) => `${state}: ${count}`).join(", ") || "none"
+    : result.mcpStatus === "error" ? "unavailable" : "open a chat first";
   return [
     `Discovery: ${result.discovery} · Authentication: ${result.authType}`,
     `Accounts: ${accounts} · Services: ${catalog}`,
     `Chat: ${result.session}${result.sessionMcpToolsAllowed === undefined ? "" : ` · MCP tools: ${result.sessionMcpToolsAllowed ? "allowed" : "not allowed"}`}`,
-    result.sessionStatus === "checked" ? `Chat account: ${result.sessionAccount} · Servers: ${servers}` : `Chat status: ${result.sessionStatus}`,
+    result.sessionStatus === "checked" ? `Chat account: ${result.sessionAccount} · Cloud servers: ${servers}` : `Chat status: ${result.sessionStatus}`,
+    `Configured MCP servers: ${mcp}`,
+    ...(result.mcpServerStates?.["needs-auth"] ? ["MCP sign-in is not yet supported in the plugin."] : []),
   ].join("\n");
 }
 
@@ -109,11 +114,15 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Use my Copilot configuration",
-            desc: "Vault mode only: discover your MCP servers from ~/.copilot. ACP manages its own configuration. Applies to new chats.",
+            desc: "Vault mode only: discover MCP servers from ~/.copilot, not VS Code. ACP manages its own configuration. Turning this off clears the chat and reconnects to stop servers.",
             render: (setting) => {
               setting.addToggle((toggle) => toggle.setValue(plugin.settings.loadUserConfig).onChange(async (value) => {
                 await plugin.updateSettings({ loadUserConfig: value });
-                plugin.service.markSessionStale();
+                if (value) plugin.service.markSessionStale();
+                else {
+                  await plugin.service.newChat();
+                  await plugin.service.reconnect();
+                }
               }));
             },
           },
@@ -223,11 +232,11 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
       icon.setAttribute("aria-hidden", "true");
       setIcon(icon, stateIcons[state.connection]);
       if (state.connection === "ready") {
-        setting.addButton((button) => button.setButtonText("Check cloud connectors").onClick(async () => {
+        setting.addButton((button) => button.setButtonText("Check MCP and connectors").onClick(async () => {
           if (checking) return;
           checking = true;
           const sequence = ++checkSequence;
-          diagnostic = "Checking cloud connectors…";
+          diagnostic = "Checking MCP and connectors…";
           render(this.plugin.store.getState());
           try {
             const result = await this.plugin.service.connectorDiagnostics();
@@ -235,7 +244,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             diagnostic = connectorDiagnosticsText(result);
           } catch {
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
-            diagnostic = "Cloud connector check failed. Reconnect and try again.";
+            diagnostic = "MCP and connector check failed. Reconnect and try again.";
           } finally {
             if (sequence === checkSequence) checking = false;
           }

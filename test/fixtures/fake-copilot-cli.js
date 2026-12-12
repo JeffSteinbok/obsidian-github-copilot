@@ -115,6 +115,8 @@ function serve() {
 
   connection.onRequest(async (method, params) => {
     log(method);
+    if (method === "mcp.config.list") return { servers: {} };
+    if (method === "session.mcp.listConfigured") return { servers: [] };
     if (replayResponse) {
       const response = replayResponse(method);
       if (response?.error) throw new rpc.ResponseError(response.error.code, response.error.message);

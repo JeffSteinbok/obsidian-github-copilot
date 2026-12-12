@@ -28,6 +28,8 @@ export interface ConnectorDiagnostics {
   sessionAccount?: "selected" | "not selected";
   runtimeServers?: number;
   runtimeServerStates?: Partial<Record<ConnectorMcpStatus, number>>;
+  mcpStatus?: "checked" | "error" | "not-checked";
+  mcpServerStates?: Record<string, number>;
 }
 
 export interface SdkCommands {

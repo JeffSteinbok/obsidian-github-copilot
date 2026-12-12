@@ -20,7 +20,10 @@ exports.CopilotClient = class {
     this.rpc = { models: { list: async () => {
       if (!this.authenticated) throw Error("Cannot fetch models while signed out");
       return { models: [{ id: "auto" }] };
-    } }, connectors: {
+    } }, mcp: { config: { list: async () => {
+      if (this.fixture === "mcp-config-error") throw Error("sensitive config error");
+      return { servers: { "private-server": { type: "local" } } };
+    } } }, connectors: {
       getAccounts: async () => {
         if (this.fixture === "discovery-error") throw Error("sensitive raw error");
         const account = { accountId: "private-id", authInfo: { login: "test", host: "github.com", type: "user" } };
@@ -44,11 +47,20 @@ exports.CopilotClient = class {
     const expected = config.tools.definitions.map(({ name }) => "custom:" + name);
     if (config.enableConfigDiscovery) expected.push("mcp:*");
     if (JSON.stringify(config.tools.availableTools) !== JSON.stringify(expected)) throw Error("Unexpected tool allowlist");
+    if (!config.enableConfigDiscovery && JSON.stringify(config.mcp?.disabledServers) !== JSON.stringify(["private-server"])) throw Error("user MCP servers not disabled");
+    if (config.enableConfigDiscovery && JSON.stringify(config.mcp?.disabledServers) !== "[]") throw Error("enabled user MCP servers were disabled");
     if (this.fixture.startsWith("connector-") && config.enableConfigDiscovery && config.experiments?.flags?.MANAGED_MCP_SERVERS !== true) throw Error("missing session feature flag");
     let stage = 0;
     return {
       sessionId: id,
-      rpc: { connectors: {
+      rpc: { mcp: { listConfigured: async () => {
+        if (this.fixture === "mcp-status-error") throw Error("private diagnostic error");
+        return { servers: [
+          { name: "private-server", enabled: true, live: { status: "needs-auth", error: "private details" } },
+          { name: "other-private-server", enabled: false },
+          { name: "third-private-server", enabled: true },
+        ] };
+      } }, connectors: {
         getCapabilities: async () => {
           if (this.fixture === "capability-error") throw Error("sensitive raw error");
           if (this.fixture.startsWith("connector-")) {
@@ -206,14 +218,28 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     await host.call("connect", { cliPath: "fixture" });
     expect(await host.call("connectorDiagnostics")).toEqual({
       authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
-      catalog: "checked", connectedCount: 1, session: "no active chat", sessionStatus: "not-checked",
+      catalog: "checked", connectedCount: 1, session: "no active chat", sessionStatus: "not-checked", mcpStatus: "not-checked",
     });
     const session = await host.call("open", {}, []);
     expect(await host.call("connectorDiagnostics", session)).toEqual({
       authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
       catalog: "checked", connectedCount: 1, session: "disabled", sessionStatus: "checked",
       sessionMcpToolsAllowed: false, sessionAccount: "not selected", runtimeServers: 0,
+      mcpStatus: "checked", mcpServerStates: { "needs-auth": 1, disabled: 1, unobserved: 1 },
     });
+  });
+
+  it("reports MCP diagnostic failures without exposing errors or starting servers", async () => {
+    await host.call("connect", { cliPath: "mcp-status-error" });
+    const session = await host.call("open", {}, []);
+    const result = await host.call("connectorDiagnostics", session);
+    expect(result).toMatchObject({ mcpStatus: "error", sessionStatus: "checked" });
+    expect(JSON.stringify(result)).not.toContain("private");
+  });
+
+  it("does not start a session if user MCP configuration cannot be disabled", async () => {
+    await host.call("connect", { cliPath: "mcp-config-error" });
+    await expect(host.call("open", {}, [])).rejects.toThrow();
   });
 
   it("reports the MCP tool allowlist actually applied to the active chat", async () => {
