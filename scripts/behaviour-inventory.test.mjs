@@ -85,6 +85,7 @@ test("the inventory approves the disclosed uses in production source", () => {
   assert.deepEqual([...new Set(found.map(({ path, description }) => `${path}: ${description.split(" — ")[0]}`))].sort(), [
     "src/components/ErrorCallout.ts: clipboard",
     "src/components/MessageBubble.ts: clipboard",
+    "src/settings/SettingsTab.ts: clipboard",
     "src/services/SdkBridge.ts: child_process",
     "src/services/SdkBridge.ts: fs",
     "src/services/acpSession.ts: child_process",

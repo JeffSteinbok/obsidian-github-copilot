@@ -1,4 +1,4 @@
-import { PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
+import { Notice, PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
 import { errorActions } from "../components/ErrorCallout";
 import { pathFailure } from "../services/errors";
@@ -222,6 +222,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const generation = ++this.statusGeneration;
     let diagnostic = "";
     let checking = false;
+    let copyReady = false;
     let checkSequence = 0;
     const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
       setting.setDesc(statusText(state));
@@ -232,9 +233,20 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
       icon.setAttribute("aria-hidden", "true");
       setIcon(icon, stateIcons[state.connection]);
       if (state.connection === "ready") {
+        if (copyReady) setting.addExtraButton((button) => button.setIcon("copy").setTooltip("Copy connection status").onClick(async () => {
+          try {
+            const ownerWindow = setting.settingEl.ownerDocument.defaultView;
+            if (!ownerWindow) throw new Error("Clipboard window unavailable");
+            await ownerWindow.navigator.clipboard.writeText(`${statusText(this.plugin.store.getState())}\n${diagnostic}`);
+            new Notice("Copied connection status");
+          } catch {
+            new Notice("Could not copy connection status. Select the text and copy it manually.");
+          }
+        }));
         setting.addButton((button) => button.setButtonText("Check MCP and connectors").onClick(async () => {
           if (checking) return;
           checking = true;
+          copyReady = false;
           const sequence = ++checkSequence;
           diagnostic = "Checking MCP and connectors…";
           render(this.plugin.store.getState());
@@ -242,6 +254,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             const result = await this.plugin.service.connectorDiagnostics();
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
             diagnostic = connectorDiagnosticsText(result);
+            copyReady = true;
           } catch {
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
             diagnostic = "MCP and connector check failed. Reconnect and try again.";
@@ -259,6 +272,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
       if (state.connection !== previous.connection) {
         diagnostic = "";
         checking = false;
+        copyReady = false;
         checkSequence++;
       }
       if (state.connection !== previous.connection || state.connectionError !== previous.connectionError ||

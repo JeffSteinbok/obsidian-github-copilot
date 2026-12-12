@@ -17,6 +17,7 @@ const allowed = {
   "src/services/SdkBridge.ts": ["fs", "child_process"],
   "src/services/acpSession.ts": ["child_process"],
   "src/services/sdkHost.ts": ["child_process"],
+  "src/settings/SettingsTab.ts": ["clipboard"],
   "src/tools/vaultTools.ts": ["fs", "vault"],
 };
 
