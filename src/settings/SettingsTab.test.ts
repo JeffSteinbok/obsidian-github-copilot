@@ -1,4 +1,4 @@
-import { App, type Setting, type SettingDefinitionRender, type SettingGroup } from "obsidian";
+import { App, Notice, type Setting, type SettingDefinitionRender, type SettingGroup } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
 import { classifyError, failure } from "../services/errors";
 import { createChatStore } from "../store/chatStore";
@@ -9,6 +9,10 @@ vi.mock("../services/cliPath", () => ({
   resolveCliPath: () => ({ path: "/cli/copilot" }),
   resolveNodePath: (value: string) => value === "relative" ? { problem: "relative" } : { path: "/node/bin/node" },
 }));
+vi.mock("obsidian", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../__mocks__/obsidian")>(),
+  Notice: vi.fn(function () {}),
+}));
 
 function setup() {
   const plugin = {
@@ -18,12 +22,14 @@ function setup() {
     updateSettings: vi.fn().mockResolvedValue(undefined),
     service: {
       reconnect: vi.fn().mockResolvedValue(undefined),
+      newChat: vi.fn().mockResolvedValue(undefined),
       setModel: vi.fn().mockResolvedValue(undefined),
       markSessionStale: vi.fn(),
       connectorDiagnostics: vi.fn().mockResolvedValue({
         authType: "user", discovery: "enabled", accountCount: 2, matchingAccounts: 1,
         catalog: "checked", connectedCount: 4, session: "disabled", sessionStatus: "checked",
         sessionMcpToolsAllowed: true, sessionAccount: "not selected", runtimeServers: 0,
+        mcpStatus: "checked", mcpServerStates: { connected: 1, "needs-auth": 1 },
       }),
     },
   };
@@ -35,19 +41,23 @@ function setup() {
     setValue: vi.fn().mockReturnThis(),
     addOption: vi.fn().mockReturnThis(),
     setButtonText: vi.fn().mockReturnThis(),
+    setIcon: vi.fn().mockReturnThis(),
+    setTooltip: vi.fn().mockReturnThis(),
     setPlaceholder: vi.fn().mockReturnThis(),
     setLimits: vi.fn().mockReturnThis(),
     onChange: vi.fn(),
     onClick: vi.fn(),
   };
   const addControl = (build: (input: typeof control) => void) => build(control);
+  const writeText = vi.fn().mockResolvedValue(undefined);
   const setting = {
-    settingEl: { addClass: vi.fn() },
+    settingEl: { addClass: vi.fn(), ownerDocument: { defaultView: { navigator: { clipboard: { writeText } } } } },
     setDesc: vi.fn(),
     descEl: { createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }), createDiv: vi.fn() },
     controlEl: { empty: vi.fn(), createSpan: vi.fn(() => document.createElement("span")), createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }) },
     addText: addControl,
     addButton: addControl,
+    addExtraButton: addControl,
     addSlider: addControl,
     addToggle: addControl,
     addDropdown: addControl,
@@ -60,7 +70,7 @@ function setup() {
     (item as SettingDefinitionRender).render(setting as unknown as Setting, {} as SettingGroup);
     return control.onChange.mock.lastCall?.[0] as ((value: string | boolean | number) => Promise<void>) | undefined;
   }
-  return { plugin, tab, setting, control, render };
+  return { plugin, tab, setting, control, render, writeText };
 }
 
 it("indexes settings and reconnects using the current executable paths", async () => {
@@ -86,12 +96,13 @@ it("indexes settings and reconnects using the current executable paths", async (
 it("shows a read-only connector snapshot in connection status", async () => {
   const { plugin, setting, control, render } = setup();
   render("Connection status");
-  expect(control.setButtonText).toHaveBeenCalledWith("Check cloud connectors");
+  expect(control.setButtonText).toHaveBeenCalledWith("Check MCP and connectors");
   await control.onClick.mock.lastCall?.[0]();
   expect(plugin.service.connectorDiagnostics).toHaveBeenCalledOnce();
   expect(setting.descEl.createDiv).toHaveBeenLastCalledWith(expect.objectContaining({
     text: "Discovery: enabled · Authentication: user\nAccounts: 1 matching of 2 eligible · Services: 4 connected\n" +
-      "Chat: disabled · MCP tools: allowed\nChat account: not selected · Servers: 0",
+      "Chat: disabled · MCP tools: allowed\nChat account: not selected · Cloud servers: 0\n" +
+      "Configured MCP servers: connected: 1, needs-auth: 1\nMCP sign-in is not yet supported in the plugin.",
   }));
 });
 
@@ -100,8 +111,28 @@ it("shows a safe failure when connector diagnostics fail", async () => {
   plugin.service.connectorDiagnostics.mockRejectedValue(new Error("secret"));
   render("Connection status");
   await control.onClick.mock.lastCall?.[0]();
-  expect(setting.descEl.createDiv).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining("Cloud connector check failed.") }));
+  expect(setting.descEl.createDiv).toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining("MCP and connector check failed.") }));
   expect(setting.descEl.createDiv).not.toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining("secret") }));
+});
+
+it("copies the displayed connection status and snapshot, reporting clipboard failures", async () => {
+  const { control, render, writeText } = setup();
+  render("Connection status");
+  expect(control.setTooltip).not.toHaveBeenCalledWith("Copy connection status");
+  await control.onClick.mock.lastCall?.[0]();
+  expect(control.setTooltip).toHaveBeenCalledWith("Copy connection status");
+  const copy = control.onClick.mock.calls.at(-2)?.[0];
+  await copy();
+  expect(writeText).toHaveBeenCalledWith(
+    "Connected · Copilot CLI 1.2.3 · signed in as test-user\n" +
+    "Discovery: enabled · Authentication: user\nAccounts: 1 matching of 2 eligible · Services: 4 connected\n" +
+    "Chat: disabled · MCP tools: allowed\nChat account: not selected · Cloud servers: 0\n" +
+    "Configured MCP servers: connected: 1, needs-auth: 1\nMCP sign-in is not yet supported in the plugin.",
+  );
+  expect(Notice).toHaveBeenCalledWith("Copied connection status");
+  writeText.mockRejectedValueOnce(new Error("unavailable"));
+  await copy();
+  expect(Notice).toHaveBeenCalledWith("Could not copy connection status. Select the text and copy it manually.");
 });
 
 it("persists settings and refreshes the session when needed", async () => {
@@ -112,6 +143,11 @@ it("persists settings and refreshes the session when needed", async () => {
   await render("Use my Copilot configuration")?.(true);
   expect(plugin.updateSettings).toHaveBeenCalledWith({ loadUserConfig: true });
   expect(plugin.service.markSessionStale).toHaveBeenCalledOnce();
+
+  await render("Use my Copilot configuration")?.(false);
+  expect(plugin.updateSettings).toHaveBeenCalledWith({ loadUserConfig: false });
+  expect(plugin.service.newChat).toHaveBeenCalledOnce();
+  expect(plugin.service.reconnect).toHaveBeenCalledOnce();
 
   await render("GitHub cloud connectors (preview)")?.(true);
   expect(plugin.updateSettings).toHaveBeenCalledWith({ managedConnectors: true });

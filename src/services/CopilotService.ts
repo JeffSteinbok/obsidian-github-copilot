@@ -150,7 +150,7 @@ export class CopilotService {
     const client = this.client;
     if (!client || this.store.getState().connection !== "ready") throw new Error("Copilot is not connected.");
     const result = await this.withTimeout(
-      client.call("connectorDiagnostics", this.session), this.timeoutMs, "Checking cloud connectors",
+      client.call("connectorDiagnostics", this.session), this.timeoutMs, "Checking MCP and connectors",
     );
     if (client !== this.client) throw new Error("Copilot disconnected while checking cloud connectors.");
     this.logger.log("debug", "connectors.diagnostics", {
@@ -159,6 +159,10 @@ export class CopilotService {
       session: result.session, sessionStatus: result.sessionStatus,
       sessionMcpToolsAllowed: result.sessionMcpToolsAllowed, sessionAccount: result.sessionAccount,
       runtimeServers: result.runtimeServers,
+      mcpStatus: result.mcpStatus,
+      mcpConnected: result.mcpServerStates?.connected,
+      mcpFailed: result.mcpServerStates?.failed,
+      mcpNeedsAuth: result.mcpServerStates?.["needs-auth"],
     });
     return result;
   }
