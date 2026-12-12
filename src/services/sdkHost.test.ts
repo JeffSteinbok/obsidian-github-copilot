@@ -8,12 +8,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import { startHost } from "./sdkHost";
+import { connectorCases } from "../../test/fixtures/connectorCases";
 import { HostFixture } from "../../test/fixtures/HostFixture";
 
 const fakeSdk = `
 exports.RuntimeConnection = { forSpawnedStdio: (options) => options };
 exports.CopilotClient = class {
   constructor({ runtime }) {
+    this.availability = { "connector-disabled": "disabled", "connector-unavailable": "unavailable" }[runtime.path] ?? "enabled";
     this.authenticated = runtime.path !== "signed-out";
     this.fixture = runtime.path;
     if (runtime.path.startsWith("connector-") && !runtime.env.COPILOT_CLI_ENABLED_FEATURE_FLAGS?.split(",").includes("MANAGED_MCP_SERVERS")) throw Error("missing host feature flag");
@@ -26,11 +28,13 @@ exports.CopilotClient = class {
     } } }, connectors: {
       getAccounts: async () => {
         if (this.fixture === "discovery-error") throw Error("sensitive raw error");
+        if (this.availability !== "enabled" || this.fixture === "connector-no-account") return { availability: this.availability, accounts: [] };
         const account = { accountId: "private-id", authInfo: { login: "test", host: "github.com", type: "user" } };
         return { availability: "enabled", accounts: this.fixture === "ambiguous" ? [account, account] : [account] };
       },
       list: async ({ accountId }) => {
         if (accountId !== "private-id") throw Error("wrong account");
+        if (this.fixture === "connector-empty") return { connectors: [{ status: "not_connected" }] };
         if (this.fixture === "catalog-error") throw Error("sensitive raw error");
         return { connectors: [{ status: "connected", name: "private-name" }, { status: "not_connected" }] };
       },
@@ -51,9 +55,14 @@ exports.CopilotClient = class {
     if (config.enableConfigDiscovery && JSON.stringify(config.mcp?.disabledServers) !== "[]") throw Error("enabled user MCP servers were disabled");
     if (this.fixture.startsWith("connector-") && config.enableConfigDiscovery && config.experiments?.flags?.MANAGED_MCP_SERVERS !== true) throw Error("missing session feature flag");
     let stage = 0;
+    const mcp3pEnabled = this.fixture !== "connector-policy";
+    const runtimeServers = this.fixture === "connector-no-projection" ? [] : [
+      { status: !mcp3pEnabled ? "stopped" : this.fixture === "connector-server-failed" ? "failed" : "connected" },
+    ];
     return {
       sessionId: id,
       rpc: { mcp: { listConfigured: async () => {
+        if (this.fixture.startsWith("connector-")) return { servers: [] };
         if (this.fixture === "mcp-status-error") throw Error("private diagnostic error");
         return { servers: [
           { name: "private-server", enabled: true, live: { status: "needs-auth", error: "private details" } },
@@ -65,7 +74,7 @@ exports.CopilotClient = class {
           if (this.fixture === "capability-error") throw Error("sensitive raw error");
           if (this.fixture.startsWith("connector-")) {
             if (stage === 0) stage = 1;
-            return { availability: this.fixture === "connector-disabled" ? "disabled" : "enabled" };
+            return { availability: this.availability };
           }
           return { availability: "disabled" };
         },
@@ -83,16 +92,12 @@ exports.CopilotClient = class {
         reconcile: async ({ accountId }) => {
           if (stage !== 3 || accountId !== "private-id") throw Error("unexpected reconcile call");
           stage = 4;
-          return { availability: "enabled", runtimeServers: this.fixture === "connector-no-projection" ? [] : [
-            { status: this.fixture === "connector-server-failed" ? "failed" : "connected" },
-          ] };
+          return { availability: "enabled", runtimeServers };
         },
         getStatus: async () => {
           if (this.fixture === "status-error") throw Error("sensitive raw error");
           if (this.fixture.startsWith("connector-") && stage >= 4) {
-            return { accountId: "private-id", runtimeServers: this.fixture === "connector-no-projection" ? [] : [
-              { status: this.fixture === "connector-server-failed" ? "failed" : "connected" },
-            ] };
+            return { accountId: "private-id", runtimeServers };
           }
           return { runtimeServers: [] };
         },
@@ -248,27 +253,20 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     expect(await host.call("connectorDiagnostics", session)).toMatchObject({ sessionMcpToolsAllowed: true });
   });
 
-  it("reconciles connected services for an opted-in SDK session", async () => {
-    await host.call("connect", { cliPath: "connector-enabled", managedConnectors: true });
-    const session = await host.call("open", { managedConnectors: true, enableConfigDiscovery: true }, []);
-    expect(await host.call("connectorInitialization", session)).toEqual({});
-    expect(await host.call("connectorDiagnostics", session)).toMatchObject({
-      sessionAccount: "selected", runtimeServers: 1, runtimeServerStates: { connected: 1 },
-    });
-  });
-
-  it.each([
-    ["connector-disabled", /disabled for this chat/],
-    ["connector-no-account", /no eligible account/],
-    ["connector-empty", /No connected GitHub cloud connectors/],
-    ["connector-list-error", /loading the catalog \(RPC -32603\)/],
-    ["connector-server-failed", /not ready \(failed: 1\)/],
-    ["connector-no-projection", /no connector servers are ready yet/],
-  ])("reports %s without exposing connector identifiers or errors", async (fixture, expected) => {
-    await host.call("connect", { cliPath: fixture, managedConnectors: true });
+  it.each(connectorCases)("initializes and diagnoses $mode", async ({ mode, warning, diagnostics }) => {
+    await host.call("connect", { cliPath: mode, managedConnectors: true });
     const session = await host.call("open", { managedConnectors: true, enableConfigDiscovery: true }, []);
     const result = await host.call("connectorInitialization", session);
-    expect(result).toEqual({ warning: expect.stringMatching(expected) });
+    expect(result).toEqual(warning ? { warning: expect.stringMatching(warning) } : {});
+    expect(JSON.stringify(result)).not.toMatch(/sensitive|private/);
+    expect(await host.call("connectorDiagnostics", session)).toEqual(diagnostics);
+  });
+
+  it("reports the catalog RPC failure without exposing connector identifiers or errors", async () => {
+    await host.call("connect", { cliPath: "connector-list-error", managedConnectors: true });
+    const session = await host.call("open", { managedConnectors: true, enableConfigDiscovery: true }, []);
+    const result = await host.call("connectorInitialization", session);
+    expect(result).toEqual({ warning: expect.stringMatching(/loading the catalog \(RPC -32603\)/) });
     expect(JSON.stringify(result)).not.toMatch(/sensitive|private/);
   });
 

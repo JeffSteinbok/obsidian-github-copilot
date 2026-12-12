@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { createRequire } from "node:module";
+import { connectorCases } from "../../test/fixtures/connectorCases";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { App, FileSystemAdapter, TFile } from "../__mocks__/obsidian";
@@ -56,6 +58,7 @@ afterEach(async () => {
     const log = await entries();
     expect(log.filter(({ event }) => event.startsWith("unknown "))).toEqual([]);
     const pids = new Set(log.flatMap(({ cli, host }) => [cli, host]));
+    pids.delete(process.pid); // Direct SDK tests spawn the CLI from this test runner.
     await vi.waitFor(() => {
       for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
     });
@@ -360,4 +363,44 @@ it.skipIf(process.platform === "win32")("ends a partial turn if the standalone h
     busy: false, connection: "error", connectionError: { kind: "host-exited" },
   }));
   expect(store.getState().messages.at(-2)).toMatchObject({ content: "Partial answer.", incomplete: true });
+});
+
+it.each(connectorCases)("initializes and diagnoses $mode through the real SDK", async ({ mode, warning, diagnostics }) => {
+  vi.stubEnv("HOME", directory);
+  vi.stubEnv("COPILOT_HOME", join(directory, "copilot"));
+  const { service, store } = await create(mode, { managedConnectors: true, loadUserConfig: true });
+  await service.connect();
+  await service.send("Hello");
+  await vi.waitFor(() => expect(store.getState().busy).toBe(false));
+  const notices = store.getState().messages.filter(({ role }) => role === "notice").map(({ content }) => content);
+  expect(notices).toEqual(warning ? [expect.stringMatching(warning)] : []);
+  expect(await service.connectorDiagnostics()).toEqual(diagnostics);
+
+  const calls = (await recordedEvents()).filter((method) => method.startsWith("session.connectors."));
+  const startup = ["getCapabilities"];
+  if (diagnostics.session === "enabled") startup.push("getAccount");
+  if (diagnostics.catalog === "checked") startup.push("list");
+  if (diagnostics.sessionAccount === "selected") startup.push("reconcile");
+  expect(calls).toEqual([...startup, "getCapabilities", "getStatus"].map((name) => "session.connectors." + name));
+});
+
+// Only the live MCP list exposes host policy. Diagnostics use listConfigured to avoid starting servers.
+it("returns the organization's third-party MCP block through the SDK", async () => {
+  vi.stubEnv("FAKE_CLI_SCENARIO", "connector-policy");
+  const { CopilotClient, RuntimeConnection } = createRequire(import.meta.url)("@microsoft/copilot-sdk") as typeof import("@microsoft/copilot-sdk");
+  const client = new CopilotClient({
+    mode: "coding-agent",
+    runtime: RuntimeConnection.forSpawnedStdio({
+      path: process.execPath, args: [cliPath],
+      env: { ...process.env, HOME: directory, COPILOT_HOME: join(directory, "copilot") },
+    }),
+  });
+  try {
+    await client.start();
+    const session = await client.createSession({ permissions: { onRequest: () => ({ kind: "denied-interactively-by-user" }) } });
+    expect(await session.rpc.mcp.list()).toMatchObject({ host: { mcp3pEnabled: false } });
+    await session.disconnect();
+  } finally {
+    await client.stop();
+  }
 });
