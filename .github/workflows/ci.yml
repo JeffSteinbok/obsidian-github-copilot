@@ -65,8 +65,6 @@ jobs:
           build: 'false'
 
   cli-handshake:
-    if: github.event_name == 'pull_request'
-    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -78,9 +76,10 @@ jobs:
           node-version: '^24.15.0'
           cache: npm
       - run: npm ci
+      - run: node --test scripts/check-cli-handshake.test.mjs
       - name: Install the CLI pinned by the SDK
         run: |
           version=$(node scripts/check-cli-handshake.mjs --pinned-version)
           npm install --prefix "$RUNNER_TEMP/copilot" --no-save "@github/copilot@$version"
       - name: Check the signed-out headless handshake
-        run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js"
+        run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js" --compare-pinned

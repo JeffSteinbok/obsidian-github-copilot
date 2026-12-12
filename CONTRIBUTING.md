@@ -22,10 +22,18 @@ For manual testing, copy the built `main.js`, `manifest.json`, and `styles.css` 
 
 `npm run test:coverage` includes the real SDK and standalone host against a fake stdio CLI. It exercises the handshake, chat, model switching, tool results, permission responses, and failure handling on the Linux, macOS, and Windows CI matrix. The host also replays each committed signed-out handshake transcript. Child-process execution is outside the V8 coverage totals. CI enforces overall and critical-file coverage thresholds.
 
-The non-blocking pull-request handshake job checks the SDK-pinned CLI in an empty home without credentials. Locally, both CLI 1.0.121 (the SDK pin at recording time) and 1.0.123 negotiated protocol 4 and reported signed out. To check a CLI installed from npm, pass its `npm-loader.js` path to `node scripts/check-cli-handshake.mjs`. To record the same check, add a new output path:
+The blocking handshake job runs on pushes to `main` and pull requests. It starts the SDK-pinned CLI in a temporary home without credentials and checks protocol 4 and signed-out status. With `--compare-pinned`, it also checks the transcript for the exact SDK pin if one exists.
+
+The **Latest Copilot CLI** workflow runs weekly and on manual dispatch. It installs `@github/copilot@latest` and uses `--compare` to show differences from the newest numbered release in `test/fixtures/cli-transcripts`. The comparison ignores CLI version changes, notifications without IDs, and the order of concurrent replies.
+
+If the weekly job fails, reproduce the diff with the reported CLI version and investigate any protocol or authentication changes. For an intentional, compatible change, record a new transcript using the CLI version as the filename. Replace the example path and version below with the installed CLI’s values.
 
 ```bash
-node scripts/check-cli-handshake.mjs /path/to/@github/copilot/npm-loader.js test/fixtures/cli-transcripts/1.2.3.jsonl
+cli=/path/to/@github/copilot/npm-loader.js
+node scripts/check-cli-handshake.mjs "$cli" --compare
+node scripts/check-cli-handshake.mjs "$cli" test/fixtures/cli-transcripts/1.2.3.jsonl
+node scripts/check-cli-handshake.mjs "$cli" --compare
+npm run test:coverage
 ```
 
 The recorder forwards the CLI traffic and writes only allowlisted method names, synthetic IDs, and selected handshake fields. It replaces other payloads with placeholders. Review recordings for private data before committing. The committed traces end at shutdown because the CLI is signed out. The scripted fake covers the chat and tool flows.
