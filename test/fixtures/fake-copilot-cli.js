@@ -113,6 +113,23 @@ function serve() {
     if (mode === "crash-idle") setTimeout(() => process.exit(4), 100);
   }
 
+  const availability = { "connector-disabled": "disabled", "connector-unavailable": "unavailable" }[mode] ?? "enabled";
+  const authInfo = { type: "user", login: "fakeuser", host: "github.com" };
+  const account = availability === "enabled" && mode !== "connector-no-account"
+    ? { accountId: "fake-account", authInfo } : null;
+  const connected = mode !== "connector-empty";
+  const serverState = { "connector-server-failed": "failed", "connector-policy": "stopped" }[mode] ?? "connected";
+  const reconciled = new Set();
+
+  function connectorStatus(sessionId) {
+    const selected = reconciled.has(sessionId);
+    return {
+      apiVersion: 1, availability, accountId: selected ? account.accountId : undefined, pendingConnections: 0,
+      runtimeServers: selected && mode !== "connector-no-projection"
+        ? [{ runtimeServerId: "fake-server", connectorName: "fake-service", status: serverState }] : [],
+    };
+  }
+
   connection.onRequest(async (method, params) => {
     log(method);
     if (method === "mcp.config.list") return { servers: {} };
@@ -131,7 +148,34 @@ function serve() {
       case "status.get":
         return { version, protocolVersion: protocol };
       case "auth.getStatus":
-        return { isAuthenticated: mode !== "noauth", login: "fakeuser", authType: "user" };
+        return { isAuthenticated: mode !== "noauth", login: authInfo.login, host: authInfo.host, authType: "user" };
+      case "connectors.getAccounts":
+        return { availability, accounts: account ? [account] : [] };
+      case "session.connectors.getCapabilities":
+        return { apiVersion: 1, availability, consentContinuation: false, opaqueAccountSelection: true,
+          maxPollAttempts: 1, maxPollIntervalMs: 1000, maxDeadlineMs: 1000 };
+      case "session.connectors.getAccount":
+        return account;
+      case "connectors.list":
+      case "session.connectors.list": {
+        if (!account || params.accountId !== account.accountId) throw new rpc.ResponseError(-32602, "Unknown account");
+        const entry = { name: "fake-service", displayName: "Fake service", status: connected ? "connected" : "not_connected" };
+        const catalog = { revision: 1, refreshedAtMs: 1 };
+        return method === "connectors.list"
+          ? { ...catalog, accountId: account.accountId, connectors: [entry] }
+          : { ...catalog, connectors: [{ ...entry, runtimeServerIds: connected ? ["fake-server"] : [] }] };
+      }
+      case "session.connectors.reconcile":
+        if (!account || params.accountId !== account.accountId || !connected) throw new rpc.ResponseError(-32602, "Cannot reconcile");
+        reconciled.add(params.sessionId);
+        return connectorStatus(params.sessionId);
+      case "session.connectors.getStatus":
+        return connectorStatus(params.sessionId);
+      case "session.mcp.list":
+        return { servers: [], host: {
+          mcp3pEnabled: mode !== "connector-policy", disabledServers: [], filteredServers: [],
+          clients: [], pendingConnections: [], failedServers: {}, needsAuthServers: {},
+        } };
       case "models.list":
         if (mode === "catalog-offline") {
           throw new rpc.ResponseError(-32603, 'GenericFailure, {"kind":"network","message":"error sending request [ECONNREFUSED]"}');
