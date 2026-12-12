@@ -7,7 +7,7 @@ type FailureKind = "api" | "transport";
 type EventUpdate =
   | { kind: "assistant"; patch: (message: ChatMessage) => Partial<ChatMessage>; segments?: ReadonlyMap<string, string> }
   | { kind: "start-tool"; tool: Omit<ToolCall, "status"> }
-  | { kind: "complete-tool"; id: string; ok: boolean; result?: string; error?: CopilotError }
+  | { kind: "complete-tool"; id: string; status: Exclude<ToolCall["status"], "running">; result?: string; error?: CopilotError }
   | { kind: "failure-kind"; failureKind?: FailureKind }
   | { kind: "notice"; error: CopilotError }
   | { kind: "fail"; error: CopilotError }
@@ -55,10 +55,13 @@ export function reduceEvent(
     }
     case "tool.execution_complete": {
       const { data } = event;
+      if (data.success === false && data.error?.code === "rejected") {
+        return { kind: "complete-tool", id: data.toolCallId, status: "declined" };
+      }
       const failed = data.success === false &&
         messages.some((message) => message.toolCalls.some((tool) => tool.id === data.toolCallId));
       return {
-        kind: "complete-tool", id: data.toolCallId, ok: data.success !== false,
+        kind: "complete-tool", id: data.toolCallId, status: data.success === false ? "failed" : "done",
         result: data.success === false ? data.error?.message?.split(/\r?\n/, 1)[0]?.slice(0, 200) : stringify(data.result?.content),
         error: failed ? classifyError(failure("tool-failed"), "turn") : undefined,
       };
@@ -79,7 +82,11 @@ export function reduceEvent(
         ? { ...error, message: "The requested model is unavailable." } : error };
     }
     case "session.idle":
-      if (!event.agentId) return { kind: "idle", aborted: event.data?.aborted };
+      if (!event.agentId) {
+        // The CLI aborts the turn after a rejection. Only that turn should end quietly.
+        const declined = messages.some((m) => m.streaming && m.toolCalls.some((t) => t.status === "declined"));
+        return { kind: "idle", aborted: event.data?.aborted && !declined };
+      }
       return;
   }
 }

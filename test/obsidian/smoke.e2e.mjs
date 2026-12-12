@@ -40,6 +40,6 @@ describe("BRAT release install", () => {
     const note = readFileSync(resolve(process.env.HOME, "vault/fixture.md"), "utf8");
     const log = readFileSync(process.env.FAKE_LOG, "utf8");
     assert.match(log, new RegExp(`callback .*"requestId":"read-note".*"result":"${note}"`));
-    assert.match(log, /callback .*"kind":"denied-interactively-by-user"/);
+    assert.match(log, /callback .*"kind":"reject"/);
   });
 });

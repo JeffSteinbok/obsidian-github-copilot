@@ -127,7 +127,7 @@ it("drives the real SDK host through create, model switch, send, abort, detach a
 
 it.each([
   ["once", "approved"],
-  ["deny", "denied-interactively-by-user"],
+  ["deny", "reject"],
 ] as const)("streams a turn, reads a note, and returns the %s decision to the CLI", async (decision, result) => {
   const { app, service, settings, store } = await create("contract");
   const file = new TFile("fixture.md");
@@ -397,7 +397,7 @@ it("returns the organization's third-party MCP block through the SDK", async () 
   });
   try {
     await client.start();
-    const session = await client.createSession({ permissions: { onRequest: () => ({ kind: "denied-interactively-by-user" }) } });
+    const session = await client.createSession({ permissions: { onRequest: () => ({ kind: "reject" }) } });
     expect(await session.rpc.mcp.list()).toMatchObject({ host: { mcp3pEnabled: false } });
     await session.disconnect();
   } finally {

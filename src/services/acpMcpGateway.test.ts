@@ -36,7 +36,7 @@ it("does not execute a denied write", async () => {
   const invoke = vi.fn();
   const gateway = new AcpMcpGateway([
     { name: "vault_edit_note", description: "Edit a note", parameters: { type: "object" } },
-  ], invoke, async () => ({ kind: "denied-interactively-by-user" }));
+  ], invoke, async () => ({ kind: "reject" }));
   await gateway.start();
   const config = gateway.config();
   const client = new Client({ name: "fixture", version: "1.0.0" });

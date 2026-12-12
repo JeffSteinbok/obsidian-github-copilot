@@ -1,3 +1,4 @@
+import { CopilotService } from "../services/CopilotService";
 import { App, TFile } from "../__mocks__/obsidian";
 import { screen } from "@testing-library/dom";
 import { cleanup, mount } from "../__mocks__/mount";
@@ -286,4 +287,31 @@ it("replaces each tool status icon while preserving its summary", () => {
     expect(icons).toHaveLength(1);
     expect(icons[0]).toHaveAttribute("data-icon", icon);
   }
+});
+
+it("shows a declined write without a bug report and still reports subsequent failures", async () => {
+  const { store, context } = setup();
+  const service = new CopilotService(context.app, store, context.settings);
+  const base = { id: "event", timestamp: "2026-01-01T00:00:00Z", parentId: null };
+  function finishTool(toolCallId: string, code: string) {
+    service.onEvent({ ...base, type: "tool.execution_start", data: {
+      toolCallId, toolName: "vault_append_note", arguments: { path: "note.md" },
+    } });
+    service.onEvent({ ...base, type: "tool.execution_complete", data: {
+      toolCallId, success: false, error: { code, message: "Permission denied" },
+    } });
+    service.onEvent({ ...base, ephemeral: true, type: "session.idle", data: { aborted: true } });
+  }
+
+  finishTool("decline", "rejected");
+  await userEvent.setup().click(screen.getByText("You declined · Append to a note · note.md"));
+  expect(screen.queryByText("A Copilot tool failed.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Report a bug")).not.toBeInTheDocument();
+  expect(screen.queryByText("Incomplete")).not.toBeInTheDocument();
+
+  finishTool("failure", "EACCES");
+  await userEvent.setup().click(screen.getByText("Appended to note · note.md"));
+  expect(screen.getByText("A Copilot tool failed.")).toBeVisible();
+  expect(screen.getByText("Permission denied")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Copilot reported an unexpected error.");
 });

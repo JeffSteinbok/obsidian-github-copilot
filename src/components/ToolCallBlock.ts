@@ -1,3 +1,4 @@
+import { humanizeTool } from "../services/permissionPolicy";
 import type { ToolCall } from "../store/chatStore";
 import { ErrorCallout } from "./ErrorCallout";
 import type { PluginContextValue } from "./context";
@@ -25,7 +26,7 @@ const FRIENDLY: Record<string, string> = {
 export function toolSummary(call: ToolCall): string {
   const args = (call.args ?? {}) as Record<string, unknown>;
   const target = [args.path, args.query, args.folder, args.url, args.command, args.pattern].find((v) => typeof v === "string");
-  const label = FRIENDLY[call.name] ?? call.name.replace(/[_-]+/g, " ");
+  const label = call.status === "declined" ? `You declined · ${humanizeTool(call.name)}` : FRIENDLY[call.name] ?? call.name.replace(/[_-]+/g, " ");
   return target ? `${label} · ${target.length > 60 ? `${target.slice(0, 57)}…` : target}` : label;
 }
 
@@ -54,8 +55,7 @@ export class ToolCallBlock extends Component {
     }
     while (this.summary.nextElementSibling) this.summary.nextElementSibling.remove();
     this.el.className = `gcv-tool gcv-tool--${call.status}`;
-    const icon = call.status === "running" ? "loader" : call.status === "failed" ? "x-circle" : "check-circle-2";
-    replaceIcon(this.icon, icon);
+    replaceIcon(this.icon, { running: "loader", failed: "x-circle", done: "check-circle-2", declined: "circle-minus" }[call.status]);
     this.icon.toggleClass("gcv-spin", call.status === "running");
     this.label.textContent = toolSummary(call);
     if (call.args && Object.keys(call.args).length) {
