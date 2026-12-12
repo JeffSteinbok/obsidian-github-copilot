@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handshakeDiff, newestTranscript } from "./check-cli-handshake.mjs";
+import { handshakeDiff, selectTranscript } from "./check-cli-handshake.mjs";
 
 test("selects the newest numeric release, ignoring unrelated files", () => {
-  assert.equal(newestTranscript(["1.0.99.jsonl", "1.0.100.jsonl", "1.0.9.jsonl", "notes.jsonl"]), "1.0.100.jsonl");
-  assert.throws(() => newestTranscript([]), /No versioned/);
+  assert.equal(selectTranscript(["1.0.99.jsonl", "1.0.100.jsonl", "1.0.9.jsonl", "notes.jsonl"]), "1.0.100.jsonl");
+  assert.throws(() => selectTranscript([]), /No versioned/);
 });
 
-const status = '{"method":"status.get","result":{"version":"1.0.123","protocolVersion":4}}';
-const auth = '{"method":"auth.getStatus","result":{"isAuthenticated":false}}';
+test("the blocking job uses only an exact SDK pin, including prereleases", () => {
+  const files = ["1.0.120.jsonl", "1.0.125.jsonl"];
+  assert.equal(selectTranscript(files, "1.0.120-2"), undefined);
+  files.push("1.0.120-2.jsonl");
+  assert.equal(selectTranscript(files, "1.0.120-2"), "1.0.120-2.jsonl");
+  assert.equal(selectTranscript(files), "1.0.125.jsonl");
+});
+
+const status = '{"direction":"cli-to-sdk","id":1,"method":"status.get","result":{"version":"1.0.123","protocolVersion":4}}';
+const auth = '{"direction":"cli-to-sdk","id":2,"method":"auth.getStatus","result":{"isAuthenticated":false}}';
 const baseline = `${status}\n${auth}\n`;
 
 test("ignores release changes, including redacted prerelease versions", () => {
@@ -23,8 +31,21 @@ test("shows removed and added frames for protocol drift", () => {
   assert.match(changes, /^\+.*"protocolVersion":5/m);
 });
 
-test("reports partial handshakes and extra notifications", () => {
+test("reports partial handshakes and extra requests", () => {
   assert.match(handshakeDiff(baseline, status), /^-.*auth.getStatus/m);
   assert.match(handshakeDiff(baseline, ""), /^-.*status.get/m);
-  assert.match(handshakeDiff(baseline, baseline + '{"method":"[redacted]"}'), /^\+.*redacted/m);
+  assert.match(handshakeDiff(baseline, baseline + '{"id":0,"method":"[redacted]"}'), /^\+.*redacted/m);
+});
+
+test("ignores id-less notifications in either recording", () => {
+  const notification = '{"direction":"cli-to-sdk","method":"[redacted]","params":"[redacted]"}';
+  const recording = `${status}\n${notification}\n${auth}`;
+  assert.equal(handshakeDiff(baseline, recording), "");
+  assert.equal(handshakeDiff(recording, baseline), "");
+});
+
+test("accepts concurrent replies in either order but detects changed results", () => {
+  const reversed = `${auth}\n${status}`;
+  assert.equal(handshakeDiff(baseline, reversed), "");
+  assert.match(handshakeDiff(baseline, reversed.replace("false", "true")), /^\+.*isAuthenticated.*true/m);
 });

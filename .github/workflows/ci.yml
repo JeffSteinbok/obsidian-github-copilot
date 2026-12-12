@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_call:
 
@@ -10,7 +11,6 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
@@ -33,7 +33,6 @@ jobs:
       - run: node scripts/check-bundle-scripts.mjs
 
   community-directory:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,4 +82,4 @@ jobs:
           version=$(node scripts/check-cli-handshake.mjs --pinned-version)
           npm install --prefix "$RUNNER_TEMP/copilot" --no-save "@github/copilot@$version"
       - name: Check the signed-out headless handshake
-        run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js" --compare
+        run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js" --compare-pinned

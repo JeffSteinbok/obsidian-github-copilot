@@ -9,34 +9,43 @@ import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 
 if (import.meta.main) await main();
 
+async function pinnedVersion() {
+  const manifest = new URL("../node_modules/@microsoft/copilot-sdk/package.json", import.meta.url);
+  const { copilotCliVersion } = JSON.parse(await readFile(manifest, "utf8"));
+  assert.match(copilotCliVersion, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+  return copilotCliVersion;
+}
+
 async function main() {
   const [, , cli, transcript] = process.argv;
   if (cli === "--pinned-version") {
-    const manifest = new URL("../node_modules/@microsoft/copilot-sdk/package.json", import.meta.url);
-    const { copilotCliVersion } = JSON.parse(await readFile(manifest, "utf8"));
-    assert.match(copilotCliVersion, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-    console.log(copilotCliVersion);
+    console.log(await pinnedVersion());
     return;
   }
   assert.ok(cli, "Pass the Copilot executable or npm-loader.js path.");
+  const pin = transcript === "--compare-pinned" ? await pinnedVersion() : undefined;
   const home = await mkdtemp(join(tmpdir(), "gcv-cli-handshake-"));
-  const compare = transcript === "--compare";
+  const compare = transcript === "--compare" || pin !== undefined;
   const recording = compare ? join(home, "actual.jsonl") : transcript && resolve(transcript);
   try {
     await checkHandshake(resolve(cli), recording, home);
   } finally {
     try {
       // A rejected connection can still give us a useful partial transcript.
-      if (compare) await compareHandshake(recording);
+      if (compare) await compareHandshake(recording, pin);
     } finally {
       await rm(home, { recursive: true, force: true });
     }
   }
 }
 
-async function compareHandshake(recording) {
+async function compareHandshake(recording, pin) {
   const fixtures = fileURLToPath(new URL("../test/fixtures/cli-transcripts/", import.meta.url));
-  const baseline = newestTranscript(await readdir(fixtures));
+  const baseline = selectTranscript(await readdir(fixtures), pin);
+  if (!baseline) {
+    console.log(`No transcript for SDK pin ${pin}. Checking handshake assertions only.`);
+    return;
+  }
   const expected = await readFile(join(fixtures, baseline), "utf8");
   const actual = await readFile(recording, "utf8").catch((error) => {
     if (error.code === "ENOENT") return "";
@@ -49,21 +58,27 @@ async function compareHandshake(recording) {
   }
 }
 
-export function newestTranscript(files) {
+export function selectTranscript(files, pin) {
+  if (pin !== undefined) return files.find((name) => name === `${pin}.jsonl`);
   const versions = files.filter((name) => /^\d+\.\d+\.\d+\.jsonl$/.test(name));
   assert.ok(versions.length, "No versioned CLI transcripts found.");
   return versions.sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
 }
 
 function frames(text) {
-  return text.trim().split("\n").filter(Boolean).map((line) => {
+  const messages = [];
+  for (const line of text.trim().split("\n").filter(Boolean)) {
     const frame = JSON.parse(line);
+    // Notifications have no request ID and do not participate in the handshake.
+    if (frame.id === undefined && frame.method !== undefined) continue;
     // The CLI release changes independently of the protocol.
     if (frame.method === "status.get" && typeof frame.result?.version === "string") {
       frame.result.version = "<version>";
     }
-    return JSON.stringify(frame);
-  });
+    messages.push(frame);
+  }
+  // Status and auth run concurrently. Keep each request and reply together.
+  return messages.sort((a, b) => a.id - b.id).map((frame) => JSON.stringify(frame));
 }
 
 export function handshakeDiff(expected, actual) {
