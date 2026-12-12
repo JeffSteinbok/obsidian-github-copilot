@@ -1,0 +1,30 @@
+name: Copilot end-to-end
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  copilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^24.15.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install the CLI pinned by the SDK
+        run: |
+          version=$(node scripts/check-cli-handshake.mjs --pinned-version)
+          npm install --prefix "$RUNNER_TEMP/copilot" --no-save "@github/copilot@$version"
+      - name: Exercise Vault and ACP modes with a local model
+        run: node test/e2e/run.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js"
