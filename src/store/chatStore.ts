@@ -8,7 +8,7 @@ export interface ToolCall {
   id: string;
   name: string;
   args?: unknown;
-  status: "running" | "done" | "failed";
+  status: "running" | "done" | "failed" | "declined";
   result?: string;
   error?: CopilotError;
 }
@@ -92,11 +92,11 @@ export const chatActions = {
     chatActions.updateMessage(store, msg.id, (m) => ({ toolCalls: [...m.toolCalls, { ...call, status: "running" }] }));
   },
 
-  completeTool(store: ChatStore, id: string, ok: boolean, result?: string, error?: CopilotError): void {
+  completeTool(store: ChatStore, id: string, status: Exclude<ToolCall["status"], "running">, result?: string, error?: CopilotError): void {
     store.setState((s) => ({
       messages: s.messages.map((m) =>
         m.toolCalls.some((t) => t.id === id)
-          ? { ...m, toolCalls: m.toolCalls.map((t) => (t.id === id ? { ...t, status: ok ? "done" : "failed", result, error } : t)) }
+          ? { ...m, toolCalls: m.toolCalls.map((t) => (t.id === id ? { ...t, status, result, error } : t)) }
           : m,
       ),
     }));

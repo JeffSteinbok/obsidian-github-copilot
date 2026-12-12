@@ -74,7 +74,7 @@ describe("permissions", () => {
       const prompt = store.getState().permission;
       expect(prompt).toBeDefined();
       if (prompt) service.resolvePermission(prompt.id, "deny");
-      expect(await result).toMatchObject({ kind: "denied-interactively-by-user" });
+      expect(await result).toMatchObject({ kind: "reject" });
     }
 
     const defaults = make();
@@ -82,7 +82,7 @@ describe("permissions", () => {
     const prompt = defaults.store.getState().permission;
     expect(prompt).toBeDefined();
     if (prompt) defaults.service.resolvePermission(prompt.id, "deny");
-    expect(await result).toMatchObject({ kind: "denied-interactively-by-user" });
+    expect(await result).toMatchObject({ kind: "reject" });
   });
 
   it.each([false, true])("prompts for every full-note replacement with opt-in %s", async (optIn) => {
@@ -106,7 +106,7 @@ describe("permissions", () => {
   it("denies extension launches without prompting so the turn cannot stall", async () => {
     const { store, service } = make();
     const result = await (service as any).onPermission({ kind: "extension-launch", extensionName: "plugin:x" });
-    expect(result.kind).toBe("denied-interactively-by-user");
+    expect(result.kind).toBe("reject");
     expect(store.getState().permission).toBeUndefined();
   });
 
@@ -121,7 +121,7 @@ describe("permissions", () => {
     expect((await pending).kind).toBe("approved");
     expect(store.getState().permission?.title).toContain("b.md");
     service.resolvePermission(store.getState().permission!.id, "deny");
-    expect((await next).kind).toBe("denied-interactively-by-user");
+    expect((await next).kind).toBe("reject");
     expect(store.getState().permission).toBeUndefined();
   });
 
@@ -129,7 +129,7 @@ describe("permissions", () => {
     const { store, service } = make();
     const pending = (service as any).onPermission({ kind: "read", path: "note.md" });
     await service.stop();
-    expect((await pending).kind).toBe("denied-interactively-by-user");
+    expect((await pending).kind).toBe("reject");
     expect(store.getState().permission).toBeUndefined();
   });
 });

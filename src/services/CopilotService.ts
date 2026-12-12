@@ -14,7 +14,7 @@ export { humanizeTool } from "./permissionPolicy";
 export { TimeoutError, withTimeout, type CopilotDependencies } from "./copilotConnection";
 
 type Decision = "once" | "session" | "deny";
-const DENIED: PermissionRequestResult = { kind: "denied-interactively-by-user" };
+const DENIED: PermissionRequestResult = { kind: "reject" };
 const APPROVED: PermissionRequestResult = { kind: "approved" };
 
 /** Owns the SDK process and the chat session for one Obsidian window. */
@@ -505,7 +505,7 @@ export class CopilotService {
         break;
       case "complete-tool":
         if (update.error) this.logFailure(update.error);
-        chatActions.completeTool(this.store, update.id, update.ok, update.result, update.error);
+        chatActions.completeTool(this.store, update.id, update.status, update.result, update.error);
         break;
       case "failure-kind":
         this.lastFailureKind = update.failureKind;

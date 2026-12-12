@@ -76,9 +76,14 @@ async function exercise(home, model, agentMode) {
     assert.equal(invocation?.name, request.name);
     assert.deepEqual(invocation.args, args);
     const denied = decisions.some(([, decision]) => decision === "deny");
-    assert.equal(invocation.status, denied ? "failed" : "done");
-    if (denied && invocation.result?.includes("malformed payload")) {
-      console.warn("The CLI rejected the SDK denial format. Checking that the write was blocked.");
+    if (denied && !agentMode) {
+      assert.equal(invocation.status, "declined");
+      assert.equal(invocation.error, undefined);
+      assert.equal(invocation.result, undefined);
+      assert.equal(message.error, undefined);
+      assert.equal(message.incomplete, undefined);
+    } else {
+      assert.equal(invocation.status, denied ? "failed" : "done");
     }
   }
 

@@ -168,7 +168,7 @@ it("denies late callbacks after stopping and aborts the active session", async (
   await service.stop();
   expect(bridge.call).toHaveBeenCalledWith("abort", "session-1");
   expect(store.getState().busy).toBe(false);
-  await expect(callbacks.permission({ kind: "write", fileName: "note.md" })).resolves.toMatchObject({ kind: "denied-interactively-by-user" });
+  await expect(callbacks.permission({ kind: "write", fileName: "note.md" })).resolves.toMatchObject({ kind: "reject" });
   await expect(callbacks.tool("vault_read_note", { path: "note.md" })).rejects.toThrow(/unavailable/);
   callbacks.event("session-1", { type: "assistant.message", data: { content: "late" } });
   expect(store.getState().messages.some((message) => message.content === "late")).toBe(false);
@@ -579,7 +579,7 @@ it("uses injected environment, tools, clock, and timers for a turn", async () =>
     const prompt = store.getState().permission!;
     expect(prompt.id).toMatch(/^perm-16-/);
     service.resolvePermission(prompt.id, "deny");
-    await expect(decision).resolves.toEqual({ kind: "denied-interactively-by-user" });
+    await expect(decision).resolves.toEqual({ kind: "reject" });
     expect(clearTimeout).toHaveBeenCalledWith(7);
   } finally {
     await service.dispose();
