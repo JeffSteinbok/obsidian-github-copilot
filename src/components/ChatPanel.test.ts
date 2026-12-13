@@ -266,6 +266,74 @@ it("replaces the note chip icon across repeated context toggles", async () => {
   }
 });
 
+it("groups only consecutive successful vault activity in each historical reply", async () => {
+  const user = userEvent.setup();
+  const { store } = setup();
+  const search = { id: "s", name: "vault_search", status: "done", args: { query: "orbit" } } as const;
+  const read = { id: "r", name: "vault_read_note", status: "done", args: { path: "Moon.md" }, result: "Lunar sample" } as const;
+  store.setState({ messages: [
+    { id: "first", role: "assistant", content: "First answer", toolCalls: [
+      search, read,
+      { ...search, id: "failure", status: "failed", args: { query: "cloud" } },
+      { ...read, id: "a" }, { ...read, id: "b" },
+      { id: "write", name: "vault_edit_note", status: "declined" },
+      { ...search, id: "c" }, { id: "other", name: "vault_list", status: "done" }, { ...read, id: "d" },
+    ] },
+    { id: "second", role: "assistant", content: "Second answer", toolCalls: [
+      { ...search, id: "e" }, { ...search, id: "f" },
+    ] },
+  ] });
+  const summary = screen.getByText("1 vault search · 1 note read");
+  expect(summary.tagName).toBe("SUMMARY");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByText("Searched vault · cloud")).toBeVisible();
+  expect(screen.getByText("2 notes read")).toBeVisible();
+  expect(screen.getByText(/You declined/)).toBeVisible();
+  expect(screen.getByText("Listed folder")).toBeVisible();
+  expect(screen.getByText("2 vault searches")).toBeVisible();
+  expect(screen.getByText("Second answer")).toBeVisible();
+  const firstRead = screen.getAllByText("Read note · Moon.md")[0];
+  expect(firstRead).not.toBeVisible();
+  await user.click(summary);
+  expect(firstRead).toBeVisible();
+  await user.click(firstRead);
+  expect(screen.getAllByText(/"path": "Moon.md"/)[0]).toBeVisible();
+  expect(screen.getAllByText("Lunar sample")[0]).toBeVisible();
+  expect(screen.getByText("2 notes read").closest("details")).not.toHaveAttribute("open");
+});
+
+it("keeps an expanded run and its details when parallel tools finish and preserves a later collapse", async () => {
+  const user = userEvent.setup();
+  const { store } = setup();
+  const search = { id: "s", name: "vault_search", status: "done" } as const;
+  const read = { id: "r", name: "vault_read_note", status: "done", result: "Sample" } as const;
+  const pending = { ...search, id: "p", status: "running", args: { query: "rocks" } } as const;
+  const message: ChatMessage = { id: "a", role: "assistant", streaming: true, content: "", toolCalls: [
+    { ...search, id: "a" }, { ...search, id: "b" }, pending, search, read,
+  ] };
+  store.setState({ messages: [message], busy: true, permission: { id: "p", title: "Edit note", kind: "custom-tool" } });
+  expect(screen.getByText("Searched vault · rocks")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Deny" })).toBeVisible();
+  const summary = screen.getByText("1 vault search · 1 note read");
+  await user.click(summary);
+  const detail = screen.getByText("Read note");
+  await user.click(detail);
+  const completed = message.toolCalls.map((call) => ({ ...call, status: "done" as const }));
+  store.setState({ messages: [{ ...message, toolCalls: completed }] });
+  expect(screen.getByText("4 vault searches · 1 note read")).toBe(summary);
+  expect(screen.queryByText("2 vault searches")).toBeNull();
+  expect(screen.getByText("Read note")).toBe(detail);
+  expect(screen.getByText("Sample")).toBeVisible();
+  await user.click(summary);
+  store.setState({ messages: [{ ...message, streaming: false, content: "Answer", toolCalls: [...completed, { ...read, id: "last" }] }] });
+  expect(screen.getByText("4 vault searches · 2 notes read")).toBe(summary);
+  expect(detail).not.toBeVisible();
+  expect(screen.getByText("Answer")).toBeVisible();
+  store.setState({ messages: [{ ...message, toolCalls: [pending] }] });
+  expect(summary).not.toBeInTheDocument();
+  expect(screen.getByText("Searched vault · rocks")).toBeVisible();
+});
+
 it("replaces each tool status icon while preserving its summary", () => {
   const { store } = setup();
   const states = [
