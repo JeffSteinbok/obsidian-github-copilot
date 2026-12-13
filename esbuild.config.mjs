@@ -30,7 +30,7 @@ const context = await esbuild.context({
   target: "es2018",
   define: {
     "process.env.NODE_ENV": prod ? '"production"' : '"development"',
-    __GCV_BUILD_COMMIT__: JSON.stringify(buildCommit),
+    __GCV_BUILD_COMMIT__: JSON.stringify(buildCommit ?? ""),
   },
   logLevel: "info",
   sourcemap: prod ? false : "inline",
