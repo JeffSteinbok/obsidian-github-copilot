@@ -24,16 +24,19 @@ function activityLabel(searches: number, reads: number): string {
 
 function vaultActivity(
   tools: HTMLElement, run: HTMLDetailsElement[], searches: number, unused: Set<HTMLDetailsElement>,
+  focused: HTMLElement | null,
 ): HTMLDetailsElement {
   // Reuse a disclosure even when earlier calls finish late or two runs join.
   const groups = run.map((row) => row.closest<HTMLDetailsElement>(".gcv-vault-activity"))
     .filter((group): group is HTMLDetailsElement => !!group && unused.has(group));
-  let group = groups.find((item) => item.open) ?? groups[0];
+  const openGroup = groups.find((item) => item.open);
+  let group = groups.find((item) => item.firstElementChild === focused) ?? openGroup ?? groups[0];
   if (!group) {
     group = tools.createEl("details", { cls: "gcv-vault-activity" });
     group.createEl("summary");
     group.open = run.some((row) => row.open);
   }
+  group.open ||= !!openGroup || run.some((row) => row.contains(focused));
   unused.delete(group);
   const summary = group.firstElementChild!;
   const label = activityLabel(searches, run.length - searches);
@@ -155,6 +158,7 @@ export class MessageBubble extends Component {
       return;
     }
     const tools = this.tools ??= this.el.createDiv({ cls: "gcv-tools" });
+    const focused = tools.querySelector<HTMLElement>(":focus");
     const unused = new Set(tools.querySelectorAll<HTMLDetailsElement>(".gcv-vault-activity"));
     const rows: HTMLDetailsElement[] = [];
     let run: HTMLDetailsElement[] = [];
@@ -163,7 +167,7 @@ export class MessageBubble extends Component {
       if (run.length < 2) {
         rows.push(...run);
       } else {
-        rows.push(vaultActivity(tools, run, searches, unused));
+        rows.push(vaultActivity(tools, run, searches, unused, focused));
       }
       run = [];
       searches = 0;
@@ -186,6 +190,8 @@ export class MessageBubble extends Component {
     flushRun();
     for (const group of unused) group.remove();
     orderRows(tools, rows);
+    // Moving a focused row with insertBefore can return focus to the document body.
+    if (focused?.isConnected && focused !== tools.ownerDocument.activeElement) focused.focus({ preventScroll: true });
   }
 
   private updateActions(message: ChatMessage): void {

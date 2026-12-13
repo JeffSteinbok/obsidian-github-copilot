@@ -302,6 +302,41 @@ it("groups only consecutive successful vault activity in each historical reply",
   expect(screen.getByText("2 notes read").closest("details")).not.toHaveAttribute("open");
 });
 
+it.each(["row", "composer"])("keeps focus on the %s when a second vault search finishes", (target) => {
+  const { store } = setup();
+  const first = { id: "a", name: "vault_search", status: "done", args: { query: "orbit" } } as const;
+  const second = { id: "b", name: "vault_search", args: { query: "moon" } };
+  const message: ChatMessage = { id: "reply", role: "assistant", streaming: true, content: "",
+    toolCalls: [first, { ...second, status: "running" }] };
+  store.setState({ messages: [message], busy: true });
+  const row = screen.getByText("Searched vault · orbit").closest("summary")!;
+  const focused = target === "row" ? row : screen.getByRole("textbox");
+  focused.focus();
+  expect(focused).toHaveFocus();
+
+  store.setState({ messages: [{ ...message, toolCalls: [first, { ...second, status: "done" }] }] });
+  const group = screen.getByText("2 vault searches").closest("details")!;
+  expect(group).toContainElement(row);
+  expect(focused).toHaveFocus();
+  expect(group.open).toBe(target === "row");
+  if (target === "row") expect(row).toBeVisible();
+});
+
+it("keeps focus on the summary of a collapsed group when it joins an open group", () => {
+  const { store } = setup();
+  const search = { name: "vault_search", status: "done" } as const;
+  const calls = ["a", "b", "c", "d", "e"].map((id) => ({ ...search, id }));
+  const message: ChatMessage = { id: "reply", role: "assistant", streaming: true, content: "",
+    toolCalls: calls.map((call) => call.id === "c" ? { ...call, status: "running" } : call) };
+  store.setState({ messages: [message] });
+  const [first, second] = screen.getAllByText("2 vault searches");
+  first.click();
+  second.focus();
+  store.setState({ messages: [{ ...message, toolCalls: calls }] });
+  expect(screen.getByText("5 vault searches")).toHaveFocus();
+  expect(second.closest("details")).toHaveAttribute("open");
+});
+
 it("keeps an expanded run and its details when parallel tools finish and preserves a later collapse", async () => {
   const user = userEvent.setup();
   const { store } = setup();
