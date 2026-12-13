@@ -42,6 +42,22 @@ export const MarkdownRenderer = { render: vi.fn(async (_app: unknown, md: string
 export class Notice {
   constructor(public message?: string) {}
 }
+export class Menu {
+  static last?: Menu;
+  readonly items: { title: string; onClick?: () => void }[] = [];
+  addItem(cb: (item: { setTitle(t: string): unknown; setIcon(i: string): unknown; onClick(fn: () => void): unknown }) => void) {
+    const entry: { title: string; onClick?: () => void } = { title: "" };
+    const item = {
+      setTitle: (t: string) => { entry.title = t; return item; },
+      setIcon: () => item,
+      onClick: (fn: () => void) => { entry.onClick = fn; return item; },
+    };
+    cb(item);
+    this.items.push(entry);
+    return this;
+  }
+  showAtMouseEvent() { Menu.last = this; }
+}
 export class Component {
   private loaded = false;
   private readonly children = new Set<Component>();

@@ -150,7 +150,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 #### Clipboard access
 
-- The Copy button writes an assistant response to the clipboard. Copy diagnostics writes the version and error fields listed above. Copy connection status writes the displayed connection status and MCP snapshot, including the sign-in name. The plugin does not read the clipboard.
+- The Copy button writes an assistant response to the clipboard. Copy diagnostics on an error writes the version and error fields listed above. The sidebar menu's Copy diagnostics writes only the plugin version, the build commit when the build includes one, and the Obsidian version. It never includes paths, vault names, notes, chat, or credentials. Copy connection status writes the displayed connection status and MCP snapshot, including the sign-in name. The plugin does not read the clipboard.
 
 #### Electron access
 

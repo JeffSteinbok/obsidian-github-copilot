@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 const prod = process.argv[2] === "production";
+// Opt-in so release rebuilds from a clean archive stay byte-for-byte identical.
+const buildCommit = /^[0-9a-f]{7,40}$/.test(process.env.GCV_BUILD_COMMIT ?? "") ? process.env.GCV_BUILD_COMMIT : undefined;
 
 const context = await esbuild.context({
   banner: {
@@ -26,7 +28,10 @@ const context = await esbuild.context({
   mainFields: ["browser", "module", "main"],
   format: "cjs",
   target: "es2018",
-  define: { "process.env.NODE_ENV": prod ? '"production"' : '"development"' },
+  define: {
+    "process.env.NODE_ENV": prod ? '"production"' : '"development"',
+    __GCV_BUILD_COMMIT__: JSON.stringify(buildCommit ?? ""),
+  },
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   minify: prod,

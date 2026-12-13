@@ -1,6 +1,8 @@
-import { Component, setTooltip } from "obsidian";
+import { apiVersion, Component, Menu, Notice, setTooltip } from "obsidian";
 import { ChatInput } from "./ChatInput";
 import { COPILOT_ICON } from "../icons";
+import { BUILD_COMMIT } from "../buildInfo";
+import { supportDiagnosticText } from "../services/bugReport";
 import type { ChatMessage, ChatState } from "../store/chatStore";
 import { ErrorCallout } from "./ErrorCallout";
 import { createIcon, replaceIcon } from "./Icon";
@@ -43,6 +45,7 @@ export class ChatPanel extends Component {
     const title = header.createDiv({ cls: "gcv-header__title" });
     createIcon(title, COPILOT_ICON);
     title.createSpan({ text: "Copilot" });
+    title.createSpan({ cls: "gcv-header__version", text: `v${context.pluginVersion}` });
     this.dot = title.createSpan();
     const actions = header.createDiv({ cls: "gcv-header__actions" });
     this.newChat = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "New chat" } });
@@ -51,6 +54,12 @@ export class ChatPanel extends Component {
     const settings = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Settings" } });
     createIcon(settings, "settings");
     this.registerDomEvent(settings, "click", openSettings);
+    const more = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "More options" } });
+    createIcon(more, "more-vertical");
+    this.registerDomEvent(more, "click", (event) => {
+      new Menu().addItem((item) => item.setTitle("Copy diagnostics").setIcon("clipboard-copy")
+        .onClick(() => void this.copyDiagnostics())).showAtMouseEvent(event);
+    });
     this.scroller = this.el.createDiv({ cls: "gcv-messages" });
     this.registerDomEvent(this.scroller, "scroll", () => {
       const el = this.scroller;
@@ -86,6 +95,19 @@ export class ChatPanel extends Component {
 
   onunload(): void {
     this.el.remove();
+  }
+
+  private async copyDiagnostics(): Promise<void> {
+    try {
+      const ownerWindow = this.el.ownerDocument.defaultView;
+      if (!ownerWindow) throw new Error("Clipboard window unavailable");
+      await ownerWindow.navigator.clipboard.writeText(supportDiagnosticText({
+        pluginVersion: this.context.pluginVersion, buildCommit: BUILD_COMMIT, obsidianVersion: apiVersion,
+      }));
+      new Notice("Copied Copilot diagnostics");
+    } catch {
+      new Notice("Could not copy Copilot diagnostics");
+    }
   }
 
   private updateNoteChip(): void {

@@ -47,6 +47,10 @@
   font-weight: var(--font-semibold);
   font-size: var(--font-ui-small);
 }
+.gcv-header__version {
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
+}
 .gcv-header__actions {
   display: flex;
   gap: 2px;
