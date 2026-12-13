@@ -7,6 +7,44 @@ import { Markdown } from "./Markdown";
 import { ThinkingIndicator } from "./ThinkingIndicator";
 import { ToolCallBlock } from "./ToolCallBlock";
 
+function orderRows(parent: HTMLElement, rows: (HTMLElement | undefined)[], next = parent.firstElementChild): void {
+  for (const row of rows) {
+    if (!row) continue;
+    if (row !== next) parent.insertBefore(row, next);
+    next = row.nextElementSibling;
+  }
+}
+
+function activityLabel(searches: number, reads: number): string {
+  return [
+    searches && `${searches} vault ${searches === 1 ? "search" : "searches"}`,
+    reads && `${reads} ${reads === 1 ? "note" : "notes"} read`,
+  ].filter(Boolean).join(" · ");
+}
+
+function vaultActivity(
+  tools: HTMLElement, run: HTMLDetailsElement[], searches: number, unused: Set<HTMLDetailsElement>,
+  focused: HTMLElement | null,
+): HTMLDetailsElement {
+  // Reuse a disclosure even when earlier calls finish late or two runs join.
+  const groups = run.map((row) => row.closest<HTMLDetailsElement>(".gcv-vault-activity"))
+    .filter((group): group is HTMLDetailsElement => !!group && unused.has(group));
+  const openGroup = groups.find((item) => item.open);
+  let group = groups.find((item) => item.firstElementChild === focused) ?? openGroup ?? groups[0];
+  if (!group) {
+    group = tools.createEl("details", { cls: "gcv-vault-activity" });
+    group.createEl("summary");
+    group.open = run.some((row) => row.open);
+  }
+  group.open ||= !!openGroup || run.some((row) => row.contains(focused));
+  unused.delete(group);
+  const summary = group.firstElementChild!;
+  const label = activityLabel(searches, run.length - searches);
+  if (summary.textContent !== label) summary.textContent = label;
+  orderRows(group, run, summary.nextElementSibling);
+  return group;
+}
+
 export class MessageBubble extends Component {
   readonly el: HTMLDivElement;
   private message: ChatMessage;
@@ -86,12 +124,7 @@ export class MessageBubble extends Component {
       this.thinking = undefined;
     }
     this.updateActions(message);
-    let next = this.el.firstElementChild;
-    for (const part of [this.reasoning, this.tools, this.markdown?.el, this.incomplete, this.thinking?.el, this.actions]) {
-      if (!part) continue;
-      if (part !== next) this.el.insertBefore(part, next);
-      next = part.nextElementSibling;
-    }
+    orderRows(this.el, [this.reasoning, this.tools, this.markdown?.el, this.incomplete, this.thinking?.el, this.actions]);
   }
 
   private updateReasoning(reasoning?: string): void {
@@ -125,7 +158,20 @@ export class MessageBubble extends Component {
       return;
     }
     const tools = this.tools ??= this.el.createDiv({ cls: "gcv-tools" });
-    let next = tools.firstElementChild;
+    const focused = tools.querySelector<HTMLElement>(":focus");
+    const unused = new Set(tools.querySelectorAll<HTMLDetailsElement>(".gcv-vault-activity"));
+    const rows: HTMLDetailsElement[] = [];
+    let run: HTMLDetailsElement[] = [];
+    let searches = 0;
+    const flushRun = () => {
+      if (run.length < 2) {
+        rows.push(...run);
+      } else {
+        rows.push(vaultActivity(tools, run, searches, unused, focused));
+      }
+      run = [];
+      searches = 0;
+    };
     for (const call of calls) {
       let block = this.toolBlocks.get(call.id);
       if (!block) {
@@ -133,9 +179,19 @@ export class MessageBubble extends Component {
         this.toolBlocks.set(call.id, block);
       }
       block.update(call);
-      if (block.el !== next) tools.insertBefore(block.el, next);
-      next = block.el.nextElementSibling;
+      if (call.status === "done" && !call.error && (call.name === "vault_search" || call.name === "vault_read_note")) {
+        run.push(block.el);
+        if (call.name === "vault_search") searches++;
+      } else {
+        flushRun();
+        rows.push(block.el);
+      }
     }
+    flushRun();
+    for (const group of unused) group.remove();
+    orderRows(tools, rows);
+    // Moving a focused row with insertBefore can return focus to the document body.
+    if (focused?.isConnected && focused !== tools.ownerDocument.activeElement) focused.focus({ preventScroll: true });
   }
 
   private updateActions(message: ChatMessage): void {

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import manifest from "../../manifest-beta.json" with { type: "json" };
 
 describe("BRAT release install", () => {
-  it("opens chat and settings and reads a vault note through the SDK", async () => {
+  before(async () => {
     // Both versions run serially. Only accept callbacks from this run.
     writeFileSync(process.env.FAKE_LOG, "");
     const expected = browser.getObsidianVersion();
@@ -16,9 +16,12 @@ describe("BRAT release install", () => {
     }, manifest.id, { nodePath: process.execPath, cliPath: resolve("test/fixtures/fake-copilot-cli.js") });
     assert.deepEqual(version, { app: expected, plugin: manifest.version });
 
-    const main = await browser.getWindowHandle();
     await browser.executeObsidianCommand(`${manifest.id}:open-chat`);
     await $(".gcv-dot--ready").waitForExist();
+  });
+
+  it("opens settings and reads a vault note through the SDK", async () => {
+    const main = await browser.getWindowHandle();
     await $('.gcv-header [aria-label="Settings"]').click();
     // Settings can open in a separate window.
     await browser.waitUntil(async () => {
@@ -41,5 +44,27 @@ describe("BRAT release install", () => {
     const log = readFileSync(process.env.FAKE_LOG, "utf8");
     assert.match(log, new RegExp(`callback .*"requestId":"read-note".*"result":"${note}"`));
     assert.match(log, /callback .*"kind":"reject"/);
+  });
+
+  it("expands vault activity from the keyboard in a narrow chat", async () => {
+    await browser.executeObsidian(({ app }, id) => {
+      app.plugins.getPlugin(id).store.setState({ messages: [{
+        id: "reply", role: "assistant", content: "The sample notes describe two moons.",
+        toolCalls: [
+          { id: "s", name: "vault_search", status: "done", args: { query: "moons" } },
+          { id: "r", name: "vault_read_note", status: "done", args: { path: "Phobos.md" } },
+          { id: "t", name: "vault_read_note", status: "done", args: { path: "Deimos.md" } },
+        ],
+      }] });
+      document.querySelector(".gcv-msg--assistant").style.width = "175px";
+      document.querySelector(".gcv-vault-activity > summary").focus();
+    }, manifest.id);
+    const group = $(".gcv-vault-activity");
+    assert.equal(await group.getProperty("open"), false);
+    await browser.keys("Enter");
+    assert.equal(await group.getProperty("open"), true);
+    assert.ok(await group.getProperty("scrollWidth") <= await group.getProperty("clientWidth"));
+    await browser.keys("Space");
+    assert.equal(await group.getProperty("open"), false);
   });
 });
