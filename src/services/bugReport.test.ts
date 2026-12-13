@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
-import { bugReportUrl, diagnosticText } from "./bugReport";
+import { bugReportUrl, diagnosticText, supportDiagnosticText } from "./bugReport";
 
 interface IssueTemplate {
   body: Array<{ id?: string; attributes: { options?: string[] } }>;
@@ -38,4 +38,10 @@ it("allows only versions, platform and error kind in the link or copied diagnost
     template: "bug_report.yml", platform: "Linux", "runtime-versions": "unknown", "obsidian-version": "unknown", "plugin-version": "unknown",
   });
   expect(diagnosticText(details)).toBe("plugin-version: unknown\nobsidian-version: unknown\nplatform: Linux\nruntime-versions: unknown");
+});
+
+it("limits support diagnostics to version and valid build commit", () => {
+  const base = { pluginVersion: "0.1.7", obsidianVersion: "1.14.4" };
+  expect(supportDiagnosticText({ ...base, buildCommit: "abc1234def56" })).toBe("plugin-version: 0.1.7\nbuild-commit: abc1234def56\nobsidian-version: 1.14.4");
+  expect(supportDiagnosticText({ ...base, buildCommit: "/Users/me/vault" })).toBe("plugin-version: 0.1.7\nobsidian-version: 1.14.4");
 });

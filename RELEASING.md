@@ -34,6 +34,11 @@ Each workflow generates attestations for the staged files and verifies all
 three with `gh attestation verify`, scoped to the repository and signing workflow,
 before pushing the commit and tag and publishing the release.
 
+Release builds do not embed a commit, so rebuilds stay byte-for-byte identical;
+the sidebar version and tag identify them. For a local test build, set
+`GCV_BUILD_COMMIT=$(git rev-parse --short=12 HEAD)` before `npm run build` so
+Copy diagnostics also reports `build-commit`.
+
 To verify downloaded assets against the repository:
 
 ```bash

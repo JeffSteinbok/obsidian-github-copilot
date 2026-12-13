@@ -40,3 +40,12 @@ export function bugReportUrl(details: ReportDetails): string {
 export function diagnosticText(details: ReportDetails): string {
   return Object.entries(reportFields(details)).map(([key, value]) => `${key}: ${value}`).join("\n");
 }
+
+export function supportDiagnosticText(details: { pluginVersion: string; buildCommit?: string; obsidianVersion: string }): string {
+  const commit = /^[0-9a-f]{7,40}$/.test(details.buildCommit ?? "") ? details.buildCommit : undefined;
+  return [
+    `plugin-version: ${safeVersion(details.pluginVersion) ?? "unknown"}`,
+    ...(commit ? [`build-commit: ${commit}`] : []),
+    `obsidian-version: ${safeVersion(details.obsidianVersion) ?? "unknown"}`,
+  ].join("\n");
+}

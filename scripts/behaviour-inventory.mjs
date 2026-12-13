@@ -10,6 +10,7 @@ const disclosures = {
 };
 
 const allowed = {
+  "src/components/ChatPanel.ts": ["clipboard"],
   "src/components/ErrorCallout.ts": ["clipboard"],
   "src/components/MessageBubble.ts": ["clipboard"],
   "src/services/cliPath.ts": ["fs"],

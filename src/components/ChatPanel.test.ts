@@ -1,5 +1,6 @@
 import { CopilotService } from "../services/CopilotService";
-import { App, TFile } from "../__mocks__/obsidian";
+import { Notice } from "obsidian";
+import { App, Menu, TFile } from "../__mocks__/obsidian";
 import { screen } from "@testing-library/dom";
 import { cleanup, mount } from "../__mocks__/mount";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +10,16 @@ import { DEFAULT_SETTINGS } from "../types/settings";
 import { ChatPanel } from "./ChatPanel";
 import { type PluginContextValue } from "./context";
 
-afterEach(cleanup);
+vi.mock("obsidian", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../__mocks__/obsidian")>(),
+  Notice: vi.fn(function () {}),
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.mocked(Notice).mockClear();
+});
 
 function setup(agentMode = false) {
   const app = new App();
@@ -417,4 +427,25 @@ it("shows a declined write without a bug report and still reports subsequent fai
   expect(screen.getByText("A Copilot tool failed.")).toBeVisible();
   expect(screen.getByText("Permission denied")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent("Copilot reported an unexpected error.");
+});
+
+it("shows the running plugin version and copies only allowlisted diagnostics from the menu", async () => {
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const { store } = setup();
+  store.setState({ cliVersion: "1.2.3", login: "private-user", messages: [{ id: "u", role: "user", content: "secret chat", toolCalls: [] }] });
+  expect(screen.getByText("v0.1.1")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "More options" }));
+  Menu.last?.items.find((item) => item.title === "Copy diagnostics")?.onClick?.();
+  await vi.waitFor(() => expect(Notice).toHaveBeenCalledWith("Copied Copilot diagnostics"));
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("plugin-version: 0.1.1\nobsidian-version: 1.14.4");
+});
+
+it("reports a failed diagnostics copy", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+  setup();
+  await user.click(screen.getByRole("button", { name: "More options" }));
+  Menu.last?.items[0].onClick?.();
+  await vi.waitFor(() => expect(Notice).toHaveBeenCalledWith("Could not copy Copilot diagnostics"));
 });
