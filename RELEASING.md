@@ -1,18 +1,22 @@
 # Releasing
 
-Maintainers can run **Actions → Release → Run workflow** on `main` and select
-**patch**, **minor**, or **major**. The workflow runs checks, bumps the manifest and
-package versions together, pushes the version commit and tag, and publishes the
-three plugin files. For a beta, run **Actions → Pre-release (BRAT beta) → Run
-workflow** on `main` and select **patch-beta**, **minor-beta**, or **major-beta**.
+For a stable release, run **Actions → Release → Run workflow** on `main` with
+phase **prepare** and the desired **patch**, **minor**, or **major** increment.
+For a beta, use **Pre-release (BRAT beta)** with **prepare** and the desired
+beta increment. The workflow creates a fresh `release/<version>` branch and
+opens a version-bump PR; it never pushes to `main`.
 
-Both **Release** and **Pre-release (BRAT beta)** use GitHub's automatic
-`GITHUB_TOKEN` by default. If branch or tag rules require a different authorized
-identity for the push, maintainers can set the optional `PAT_TOKEN` repository
-secret to a personal access token with permission to push the version commit
-and tag under those rules. Both workflows use that token for checkout and the
-push when it is set to a non-placeholder value. Publishing the GitHub release
-uses `GITHUB_TOKEN` in either case.
+The workflow uses `PAT_TOKEN`, when configured, to open the PR so its checks
+start normally. Otherwise it uses `GITHUB_TOKEN`, which requires the repository
+setting that permits Actions to create pull requests. If PR creation fails, open
+the PR from the already-created version branch with an authorized account; do
+not rerun **prepare** or push the branch to `main`.
+
+Wait for every PR-head check to finish and pass, including the non-required
+macOS smoke test, then merge normally without bypassing protection. Verify all
+checks on the resulting `main` commit pass. Finally run the same workflow on
+`main` with phase **publish**. It verifies the merged version PR and main checks,
+then tags that exact main commit and publishes the three plugin files.
 
 The pre-release workflow builds from `main` and ships the beta manifest as
 `manifest.json` in the release assets for BRAT. `versions.json` tracks stable
@@ -26,13 +30,14 @@ leaves from 0.1.1 still open. The command IDs stay `open-chat`, `new-chat`, and
 `ask-about-selection`. Obsidian prefixes them with the restored plugin ID
 `github-copilot-vault`.
 
-Both workflows create the version commit and tag locally, then rebuild from a
-clean archive of that tag. They compare `main.js`, `manifest.json`, and
+Both workflows rebuild from a clean archive of the merged main commit. They
+compare `main.js`, `manifest.json`, and
 `styles.css` byte-for-byte against the staged release assets. The beta rebuild
 copies `manifest-beta.json` to `manifest.json`, matching the BRAT asset.
 Each workflow generates attestations for the staged files and verifies all
 three with `gh attestation verify`, scoped to the repository and signing workflow,
-before pushing the commit and tag and publishing the release.
+before pushing the tag and publishing the release. They never push a commit to
+`main`.
 
 Release builds do not embed a commit, so rebuilds stay byte-for-byte identical;
 the sidebar version and tag identify them. For a local test build, set

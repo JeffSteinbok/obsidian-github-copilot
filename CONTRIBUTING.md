@@ -44,6 +44,8 @@ The recorder forwards the CLI traffic and writes only allowlisted method names, 
 
 Describe the change and how you tested it, link related issues, and add focused tests for behavior changes. Run the checks above before submitting. Avoid including private vault contents, credentials, or personal paths in issues, logs, screenshots, and pull requests.
 
+Start a fresh branch from current `main`; never write directly to `main` or use an admin bypass. Do not add commits to a merged PR branch. Before merging, wait for every check on the PR head to finish and pass, including non-required checks such as the macOS Obsidian smoke test. After merging, confirm all checks on `main` pass before reporting completion or releasing.
+
 Maintainers can find the stable and beta release procedures in [RELEASING.md](RELEASING.md).
 
 ## Community-directory checks
