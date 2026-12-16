@@ -22,7 +22,8 @@ describe("BRAT release install", () => {
 
   it("opens settings and reads a vault note through the SDK", async () => {
     const main = await browser.getWindowHandle();
-    await $('.gcv-header [aria-label="Settings"]').click();
+    await $('.gcv-header [aria-label="More options"]').click();
+    await $('//*[contains(concat(" ", normalize-space(@class), " "), " menu-item-title ") and normalize-space(.)="Settings"]').click();
     // Settings can open in a separate window.
     await browser.waitUntil(async () => {
       const settings = (await browser.getWindowHandles()).find(handle => handle !== main);
@@ -35,7 +36,7 @@ describe("BRAT release install", () => {
     await browser.switchToWindow(main);
 
     await $(".gcv-composer__input").setValue("Read fixture.md");
-    await $(".gcv-send").click();
+    await $('.gcv-send[aria-label="Send"]').click();
     await expect($(".gcv-permission")).toHaveText(expect.stringContaining("Edit file fixture.md"));
     await $(".gcv-permission .mod-warning").click();
     await expect($(".gcv-messages")).toHaveText(expect.stringContaining("Complete answer."));
@@ -57,11 +58,14 @@ describe("BRAT release install", () => {
         ],
       }] });
       document.querySelector(".gcv-msg--assistant").style.width = "175px";
-      document.querySelector(".gcv-vault-activity > summary").focus();
+      document.querySelector(".gcv-activity > summary").focus();
     }, manifest.id);
-    const group = $(".gcv-vault-activity");
-    assert.equal(await group.getProperty("open"), false);
+    const activity = $(".gcv-activity");
+    assert.equal(await activity.getProperty("open"), false);
     await browser.keys("Enter");
+    assert.equal(await activity.getProperty("open"), true);
+    await $(".gcv-vault-activity > summary").click();
+    const group = $(".gcv-vault-activity");
     assert.equal(await group.getProperty("open"), true);
     assert.ok(await group.getProperty("scrollWidth") <= await group.getProperty("clientWidth"));
     await browser.keys("Space");

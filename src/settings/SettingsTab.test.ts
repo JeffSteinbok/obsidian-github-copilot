@@ -16,7 +16,7 @@ vi.mock("obsidian", async (importOriginal) => ({
 
 function setup() {
   const plugin = {
-    manifest: { version: "0.1.1" },
+    manifest: { name: "GitHub Copilot Vault Agent", version: "0.1.1" },
     settings: { ...DEFAULT_SETTINGS, model: "saved-model" },
     store: createChatStore({ connection: "ready", cliVersion: "1.2.3", login: "test-user" }),
     updateSettings: vi.fn().mockResolvedValue(undefined),
@@ -50,10 +50,13 @@ function setup() {
   };
   const addControl = (build: (input: typeof control) => void) => build(control);
   const writeText = vi.fn().mockResolvedValue(undefined);
+  const descEl = document.createElement("div");
+  vi.spyOn(descEl, "createEl");
+  vi.spyOn(descEl, "createDiv");
   const setting = {
     settingEl: { addClass: vi.fn(), ownerDocument: { defaultView: { navigator: { clipboard: { writeText } } } } },
     setDesc: vi.fn(),
-    descEl: { createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }), createDiv: vi.fn() },
+    descEl,
     controlEl: { empty: vi.fn(), createSpan: vi.fn(() => document.createElement("span")), createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }) },
     addText: addControl,
     addButton: addControl,
@@ -72,6 +75,23 @@ function setup() {
   }
   return { plugin, tab, setting, control, render, writeText };
 }
+
+it("shows the installed plugin identity before other settings", () => {
+  const { tab, setting, render } = setup();
+  expect(tab.getSettingDefinitions()[0]).toMatchObject({ name: "GitHub Copilot Vault Agent", searchable: false });
+  render("GitHub Copilot Vault Agent");
+  expect(setting.setDesc).toHaveBeenCalledWith("Version 0.1.1");
+  expect(setting.descEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({
+    href: "https://github.com/JeffSteinbok/obsidian-github-copilot",
+  }));
+  const link = setting.descEl.querySelector("a");
+  expect(link).toHaveTextContent("View on GitHub");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(link?.querySelector('[data-gcv-icon="gcv-github"]')).toHaveAttribute("aria-hidden", "true");
+  expect(setting.descEl.createDiv).toHaveBeenCalledWith({ text: "Unofficial plugin. Not affiliated with GitHub or Microsoft." });
+  expect(setting.descEl.createDiv).toHaveBeenCalledWith(expect.objectContaining({ text: "Made with ♥ by Jeff Steinbok" }));
+});
 
 it("indexes settings and reconnects using the current executable paths", async () => {
   const { tab, plugin, setting, control, render } = setup();
@@ -184,7 +204,7 @@ it("shows the same connection recovery links in Settings and updates path advice
   await render("Node.js path")?.("relative");
   expect(setting.setDesc).toHaveBeenCalledWith(expect.stringContaining("Enter the full path"));
   expect(setting.descEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({ href: expect.stringContaining("#nodejs-not-found-or-too-old") }));
-  render("Having trouble?");
+  render("Support");
   expect(setting.controlEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({ text: "Open docs",
     href: expect.stringContaining("#troubleshooting") }));
   tab.hide();

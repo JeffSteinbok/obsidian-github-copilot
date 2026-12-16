@@ -1,6 +1,8 @@
 import { Notice, PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
 import { errorActions } from "../components/ErrorCallout";
+import { createIcon } from "../components/Icon";
+import { GITHUB_ICON } from "../icons";
 import { pathFailure } from "../services/errors";
 import { docsUrl } from "../services/docs";
 import { resolveCliPath, resolveNodePath, type PathResolution } from "../services/cliPath";
@@ -51,6 +53,22 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionItem[] {
     const plugin = this.plugin;
     return [
+      {
+        name: plugin.manifest.name,
+        searchable: false,
+        render: (setting) => {
+          setting.settingEl.addClass("gcv-settings-about");
+          setting.setDesc(`Version ${plugin.manifest.version}`);
+          const link = setting.descEl.createEl("a", {
+            href: "https://github.com/JeffSteinbok/obsidian-github-copilot", cls: "gcv-settings-github",
+            attr: { target: "_blank", rel: "noopener noreferrer" },
+          });
+          createIcon(link, GITHUB_ICON);
+          link.appendText("View on GitHub");
+          setting.descEl.createDiv({ text: "Unofficial plugin. Not affiliated with GitHub or Microsoft." });
+          setting.descEl.createDiv({ text: "Made with ♥ by Jeff Steinbok" });
+        },
+      },
       {
         name: "Connection status",
         searchable: false,
@@ -202,10 +220,14 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         ],
       },
       {
-        name: "Having trouble?",
-        render: (setting) => this.addActions(setting, {
-          docs: "troubleshooting", actions: ["open-docs", "report-bug", "copy-diagnostics"],
-        }),
+        name: "Support",
+        desc: "Find help, report a problem, or copy diagnostics.",
+        render: (setting) => {
+          setting.settingEl.addClass("gcv-settings-support");
+          this.addActions(setting, {
+            docs: "troubleshooting", actions: ["open-docs", "report-bug", "copy-diagnostics"],
+          });
+        },
       },
     ];
   }
