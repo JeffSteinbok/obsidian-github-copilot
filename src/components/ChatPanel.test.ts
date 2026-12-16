@@ -95,6 +95,44 @@ it("shows connection failures and invokes reconnect", async () => {
   expect(service.reconnect).toHaveBeenCalledOnce();
 });
 
+it("shows a quiet connection status until Copilot is ready", () => {
+  const { store } = setup();
+  store.setState({ connection: "starting" });
+  const status = screen.getByText("Connecting…");
+  expect(status.closest(".gcv-header")).toBeInTheDocument();
+  expect(status).toHaveAttribute("aria-live", "polite");
+  expect(document.querySelector(".gcv-panel .gcv-spin")).toBeNull();
+  store.setState({ connection: "ready" });
+  expect(screen.queryByText("Connecting…")).toBeNull();
+});
+
+it("keeps the empty welcome at the top while preserving pinned chat and permission scrolling", () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(315);
+  const { store } = setup();
+  const scroller = document.querySelector<HTMLElement>(".gcv-messages")!;
+  Object.defineProperty(scroller, "clientHeight", { value: 100 });
+  expect(scroller.scrollTop).toBe(0);
+
+  scroller.dispatchEvent(new Event("scroll"));
+  store.setState({ permission: { id: "p", kind: "custom-tool", title: "Edit note" } });
+  expect(scroller.scrollTop).toBe(315);
+  store.setState({ permission: undefined });
+  expect(scroller.scrollTop).toBe(0);
+
+  const message: ChatMessage = { id: "u", role: "user", content: "Question", toolCalls: [] };
+  store.setState({ messages: [message] });
+  expect(scroller.scrollTop).toBe(315);
+  scroller.scrollTop = 25;
+  scroller.dispatchEvent(new Event("scroll"));
+  store.setState({ messages: [{ ...message, content: "Updated" }] });
+  expect(scroller.scrollTop).toBe(25);
+  store.setState({ messages: [] });
+  expect(scroller.scrollTop).toBe(0);
+  scroller.dispatchEvent(new Event("scroll"));
+  store.setState({ messages: [message] });
+  expect(scroller.scrollTop).toBe(315);
+});
+
 it.each([
   { button: "Deny", decision: "deny" },
   { button: "Allow", decision: "once" },
@@ -265,7 +303,7 @@ it("places connection, stall, and permission notices around the messages and rem
   const stalled = { ...classifyError(failure("network"), "turn"), actions: ["stop", "new-chat"] as const };
   const permission = { id: "p", title: "Edit note", kind: "custom-tool" };
   store.setState({ connection: "starting", permission });
-  expect(screen.getByText("Starting Copilot…")).toBeVisible();
+  expect(screen.getByText("Connecting…")).toBeVisible();
   expect(screen.getByRole("button", { name: /summarize the note/i })).toBeDisabled();
   const prompt = screen.getByRole("alertdialog");
   store.setState({ stalled: { ...stalled, actions: [...stalled.actions] }, messages: [
@@ -289,7 +327,7 @@ it("places connection, stall, and permission notices around the messages and rem
   expect(screen.getByText("Replacement row").parentElement).toBe(scroller.lastElementChild);
   expect(screen.queryByRole("status")).toBeNull();
   expect(prompt).not.toBeInTheDocument();
-  expect(screen.queryByText("Starting Copilot…")).toBeNull();
+  expect(screen.queryByText("Connecting…")).toBeNull();
 });
 
 it("replaces the note chip icon across repeated context toggles", async () => {
