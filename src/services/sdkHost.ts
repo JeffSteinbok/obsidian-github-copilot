@@ -317,14 +317,11 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
         return sessionId;
       }
       case "send": {
-        const [sessionId, prompt, mode] = call.args;
+        const [sessionId, prompt] = call.args;
         const agent = agentSessions.get(sessionId);
-        if (agent) {
-          if (mode === "immediate") throw new Error("ACP does not support immediate steering.");
-          return agent.send(prompt);
-        }
+        if (agent) return agent.send(prompt);
         // The RPC acknowledges submission. Session events and transport failure end the turn.
-        await getSession(sessionId).send({ prompt, ...(mode ? { mode } : {}) });
+        await getSession(sessionId).send({ prompt });
         return;
       }
       case "abort": {

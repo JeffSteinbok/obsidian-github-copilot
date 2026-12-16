@@ -222,29 +222,6 @@ it("updates only changed chat rows through tool and markdown streaming, then cle
   expect(screen.getByRole("button", { name: "New chat" })).toBeDisabled();
 });
 
-it("shows one expandable step group, collapses it after the response, and lets it be reopened", async () => {
-  const user = userEvent.setup();
-  const { store } = setup();
-  const message: ChatMessage = {
-    id: "a", role: "assistant", content: "", reasoning: "Thinking", streaming: true,
-    toolCalls: [{ id: "t", name: "vault_list", status: "done" }],
-  };
-  store.setState({ busy: true, messages: [message] });
-  const summary = screen.getByText("2 steps");
-  const group = summary.closest("details")!;
-  expect(group).toHaveAttribute("open");
-  expect(screen.getByText("Listed folder")).toBeVisible();
-  expect(screen.getByPlaceholderText("Steer the response…")).toBeEnabled();
-  store.setState({ busy: false, messages: [{ ...message, content: "Answer", streaming: false }] });
-  expect(group).not.toHaveAttribute("open");
-  expect(screen.getByText("Listed folder")).not.toBeVisible();
-  expect(screen.getByText("Answer")).toBeVisible();
-  await user.click(summary);
-  expect(screen.getByText("Listed folder")).toBeVisible();
-  await user.click(summary);
-  expect(screen.getByText("Listed folder")).not.toBeVisible();
-});
-
 it("places connection, stall, and permission notices around the messages and removes each independently", async () => {
   const user = userEvent.setup();
   const { app, context, store, service } = setup();
@@ -280,7 +257,7 @@ it("places connection, stall, and permission notices around the messages and rem
     { id: "x", role: "user", content: "Replacement row", toolCalls: [] },
   ] });
   expect(screen.getByText("Updated error").parentElement).toBe(scroller.firstElementChild);
-  expect(screen.getByText("Replacement row").parentElement).toBe(scroller.lastElementChild);
+  expect(screen.getByText("Replacement row")).toBe(scroller.lastElementChild);
   expect(screen.queryByRole("status")).toBeNull();
   expect(prompt).not.toBeInTheDocument();
   expect(screen.queryByText("Starting Copilot…")).toBeNull();
@@ -297,11 +274,6 @@ it("replaces the note chip icon across repeated context toggles", async () => {
     expect(icons[0]).toHaveAttribute("data-icon", enabled ? "file-text" : "file-x");
     await user.click(chip);
   }
-});
-
-it("shows the unaffiliated plugin disclosure", () => {
-  setup();
-  expect(screen.getByText("Unofficial Copilot plugin · Not affiliated with GitHub or Microsoft")).toBeVisible();
 });
 
 it("groups only consecutive successful vault activity in each historical reply", async () => {
@@ -321,8 +293,6 @@ it("groups only consecutive successful vault activity in each historical reply",
       { ...search, id: "e" }, { ...search, id: "f" },
     ] },
   ] });
-  await user.click(screen.getByText("9 steps"));
-  await user.click(screen.getByText("2 steps"));
   const summary = screen.getByText("1 vault search · 1 note read");
   expect(summary.tagName).toBe("SUMMARY");
   expect(summary.closest("details")).not.toHaveAttribute("open");
@@ -447,14 +417,12 @@ it("shows a declined write without a bug report and still reports subsequent fai
   }
 
   finishTool("decline", "rejected");
-  await userEvent.setup().click(screen.getByText("1 step"));
   await userEvent.setup().click(screen.getByText("You declined · Append to a note · note.md"));
   expect(screen.queryByText("A Copilot tool failed.")).not.toBeInTheDocument();
   expect(screen.queryByText("Report a bug")).not.toBeInTheDocument();
   expect(screen.queryByText("Incomplete")).not.toBeInTheDocument();
 
   finishTool("failure", "EACCES");
-  await userEvent.setup().click(screen.getAllByText("1 step")[1]);
   await userEvent.setup().click(screen.getByText("Appended to note · note.md"));
   expect(screen.getByText("A Copilot tool failed.")).toBeVisible();
   expect(screen.getByText("Permission denied")).toBeVisible();

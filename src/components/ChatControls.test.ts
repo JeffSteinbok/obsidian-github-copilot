@@ -1,10 +1,9 @@
 import { fireEvent, screen, within } from "@testing-library/dom";
-import { setTooltip } from "obsidian";
 import { cleanup, mount } from "../__mocks__/mount";
 import { installObsidianDom } from "../__mocks__/setup";
 import userEvent from "@testing-library/user-event";
 import { ChatInput } from "./ChatInput";
-import { COPILOT_COLOR_ICON } from "../icons";
+import { COPILOT_ICON } from "../icons";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionPrompt } from "./PermissionPrompt";
 
@@ -40,30 +39,6 @@ describe("chat input", () => {
     await user.keyboard("{Enter}");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toHaveValue("Draft");
-  });
-
-  it("allows steering while a previous submission is pending and keeps stop available", async () => {
-    const user = userEvent.setup();
-    let finish!: (value: boolean) => void;
-    let component!: ChatInput;
-    const onSend = vi.fn().mockImplementationOnce(() => {
-      component.update(true, false, "Steer the response…");
-      return new Promise<boolean>((resolve) => { finish = resolve; });
-    })
-      .mockResolvedValue(true);
-    const onStop = vi.fn();
-    component = mount((parent) => new ChatInput(parent, onSend, onStop)).component;
-    component.update(false, false, "Message");
-    const input = screen.getByRole("textbox");
-    await user.type(input, "First{Enter}");
-    expect(input).toHaveValue("");
-    await user.type(input, "Steer{Enter}");
-    expect(onSend).toHaveBeenNthCalledWith(2, "Steer");
-    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Send steering message" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Stop" }));
-    expect(onStop).toHaveBeenCalledOnce();
-    finish(true);
   });
 });
 
@@ -140,20 +115,14 @@ it("shows selected Fusion models, their badges, and an empty search before resto
   const { component, unmount } = mount((parent) => new ModelPicker(parent, onChange));
   component.update([
     { value: "auto", label: "Auto", group: "auto", description: "Automatic selection" },
-    { value: "fusion:high", label: "Copilot Fusion · High", group: "fusion", badge: "Premium requests", description: "More capability" },
+    { value: "fusion:high", label: "Copilot Fusion · High", group: "fusion", badge: "Premium requests" },
     { value: "ungrouped", label: "Ungrouped", group: "model" },
   ], "fusion:high", false);
   const trigger = screen.getByRole("button", { name: /copilot fusion/i });
   expect(trigger).toHaveClass("gcv-chip--fusion");
   await user.click(trigger);
   expect(screen.getByText("Copilot Fusion")).toBeVisible();
-  const selected = screen.getByRole("option", { name: /copilot fusion · high/i });
-  expect(selected).toHaveAttribute("aria-selected", "true");
-  expect(setTooltip).toHaveBeenCalledWith(selected, "Copilot Fusion · High — More capability", { placement: "top" });
-  expect(selected.querySelector(".gcv-option__label")?.firstElementChild).toHaveClass("gcv-option__check");
-  const unselected = screen.getByRole("option", { name: /use copilot's default model/i });
-  expect(unselected).toHaveAttribute("aria-selected", "false");
-  expect(unselected.querySelector(".gcv-option__label")?.firstElementChild).toHaveClass("gcv-option__check");
+  expect(screen.getByRole("option", { name: /copilot fusion · high/i })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByTitle("Premium requests")).toBeVisible();
   expect(screen.getByText("Automatic selection")).toBeVisible();
   expect(screen.getByText("Models")).toBeVisible();
@@ -187,41 +156,8 @@ it("replaces the model icon while keeping one chevron across Fusion transitions"
     component.update(options, value, false);
     const icons = screen.getByRole("button").querySelectorAll("svg");
     expect(Array.from(icons, (icon) => icon.getAttribute("data-icon"))).toEqual([
-      COPILOT_COLOR_ICON,
+      value ? "sparkles" : COPILOT_ICON,
       "chevron-down",
     ]);
   }
-});
-
-it("shows provider-specific model icons and keeps the full selected model name available", () => {
-  const options = [
-    { value: "gemini-4-ne", label: "Gemini 4 New Example", group: "model" as const, vendor: "Google" },
-    { value: "claude-sonnet", label: "Claude Sonnet", group: "model" as const, vendor: "Anthropic" },
-    { value: "gpt-6", label: "GPT-6", group: "model" as const, vendor: "OpenAI" },
-    { value: "grok-5", label: "Grok 5", group: "model" as const, vendor: "xAI" },
-    { value: "unknown", label: "Unknown", group: "model" as const, vendor: "Other" },
-  ];
-  const { component } = mount((parent) => new ModelPicker(parent, vi.fn()));
-  for (const [value, icon] of [
-    ["gemini-4-ne", "gemini"], ["claude-sonnet", "claude"], ["gpt-6", "openai"], ["grok-5", "xai"], ["unknown", ""],
-  ]) {
-    component.update(options, value, false);
-    const option = options.find((item) => item.value === value)!;
-    const button = screen.getByRole("button", { name: option.label });
-    expect(setTooltip).toHaveBeenLastCalledWith(button, option.label, { placement: "top" });
-    expect(button.querySelector("svg")).toHaveAttribute("data-icon", icon ? `gcv-provider-${icon}` : "cpu");
-  }
-});
-
-it("updates the selected model tooltip with the full name and description", () => {
-  const options = [
-    { value: "fusion:max", label: "Copilot Fusion · Max", description: "Maximum capability", group: "fusion" as const },
-  ];
-  const { component } = mount((parent) => new ModelPicker(parent, vi.fn()));
-  component.update(options, "fusion:max", false);
-  const trigger = screen.getByRole("button", { name: "Copilot Fusion · Max — Maximum capability" });
-  expect(setTooltip).toHaveBeenLastCalledWith(trigger, "Copilot Fusion · Max — Maximum capability", { placement: "top" });
-  expect(trigger.querySelector("svg")).toHaveAttribute("data-icon", COPILOT_COLOR_ICON);
-  component.update([], "", true);
-  expect(setTooltip).toHaveBeenLastCalledWith(trigger, "Loading models…", { placement: "top" });
 });

@@ -105,9 +105,8 @@ exports.CopilotClient = class {
       setModel: async (_model, options) => { if (options?.fusionTier === "max") throw Error("tier unavailable"); },
       disconnect: async () => {},
       abort: async () => {},
-      send: async ({ prompt, mode }) => {
+      send: async ({ prompt }) => {
         if (prompt === "disconnect") throw Error("Connection is closed");
-        if (prompt === "steer-mode" && mode !== "immediate") throw Error("missing immediate mode");
         const approval = await config.permissions.onRequest({kind:"write", fileName:"note.md"});
         const result = await config.tools.definitions[0].handler({path:"note.md"});
         config.events.onEvent({type:"assistant.message",data:{content:approval.kind + ":" + result}});
@@ -169,9 +168,8 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     const session = await host.call("open", {}, [{ name: "vault_read_note", description: "Read note", parameters: {} }]);
     expect(session).toBe("session-1");
     await host.call("send", session, "hello");
-    await host.call("send", session, "steer-mode", "immediate");
-    await vi.waitFor(() => expect(host.events).toHaveLength(2));
-    expect(host.callbacks.slice(0, 2)).toEqual([
+    await vi.waitFor(() => expect(host.events).toHaveLength(1));
+    expect(host.callbacks).toEqual([
       expect.objectContaining({ method: "permission", args: [{ kind: "write", fileName: "note.md" }] }),
       expect.objectContaining({ method: "tool", args: ["vault_read_note", { path: "note.md" }] }),
     ]);

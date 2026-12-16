@@ -1,8 +1,6 @@
 import { addIcon } from "obsidian";
-import { PROVIDER_ICONS } from "./providerIcons";
 
 export const COPILOT_ICON = "gcv-copilot";
-export const COPILOT_COLOR_ICON = "gcv-copilot-color";
 
 // GitHub Copilot mark from Primer Octicons (MIT), scaled from 24px to Obsidian's 100px icon grid.
 const COPILOT_SVG =
@@ -13,23 +11,4 @@ const COPILOT_SVG =
 
 export function registerIcons(): void {
   addIcon(COPILOT_ICON, COPILOT_SVG);
-  addIcon(COPILOT_COLOR_ICON,
-    '<defs><linearGradient id="gcv-copilot-gradient" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop stop-color="#36b8f4"/><stop offset=".5" stop-color="#7554e8"/><stop offset="1" stop-color="#e657a6"/>' +
-    "</linearGradient></defs>" + COPILOT_SVG.replace('fill="currentColor"', 'fill="url(#gcv-copilot-gradient)"'));
-  for (const [provider, svg] of Object.entries(PROVIDER_ICONS)) {
-    const colored = provider === "gemini"
-      ? '<defs><linearGradient id="gcv-gemini-gradient" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop stop-color="#f94543"/><stop offset=".3" stop-color="#fabc12"/>' +
-        '<stop offset=".6" stop-color="#08b962"/><stop offset="1" stop-color="#3186ff"/>' +
-        "</linearGradient></defs>" + svg.replace('fill="currentColor"', 'fill="url(#gcv-gemini-gradient)"')
-      : provider === "mistral"
-        ? '<defs><linearGradient id="gcv-mistral-gradient" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop stop-color="#ffd700"/><stop offset=".25" stop-color="#ffaf00"/>' +
-          '<stop offset=".5" stop-color="#ff8205"/><stop offset=".75" stop-color="#fa500f"/>' +
-          '<stop offset="1" stop-color="#e10500"/></linearGradient></defs>' +
-          svg.replace('fill="currentColor"', 'fill="url(#gcv-mistral-gradient)"')
-      : svg;
-    addIcon(`gcv-provider-${provider}`, colored);
-  }
 }
