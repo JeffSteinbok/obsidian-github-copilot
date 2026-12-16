@@ -49,6 +49,9 @@ export class MessageBubble extends Component {
   readonly el: HTMLDivElement;
   private message: ChatMessage;
   private plainText?: HTMLElement;
+  private delivery?: HTMLSpanElement;
+  private activity?: HTMLDetailsElement;
+  private activityLabel?: HTMLElement;
   private reasoning?: HTMLDetailsElement;
   private reasoningBody?: HTMLDivElement;
   private tools?: HTMLDivElement;
@@ -75,7 +78,11 @@ export class MessageBubble extends Component {
 
     this.el = parent.createDiv({ cls });
     if (role === "assistant") this.updateAssistant(message);
-    else if (role === "user") this.plainText = this.el;
+    else if (role === "user") {
+      this.delivery = this.el.createSpan({ cls: "gcv-msg__delivery" });
+      this.plainText = this.el.createSpan();
+      this.updateDelivery(message);
+    }
     else {
       createIcon(this.el, role === "error" ? "alert-triangle" : "info");
       this.plainText = this.el.createSpan();
@@ -93,7 +100,21 @@ export class MessageBubble extends Component {
     if (previous === message) return;
     this.message = message;
     if (message.role === "assistant") this.updateAssistant(message, previous);
-    else if (this.plainText && previous.content !== message.content) this.plainText.textContent = message.content;
+    else {
+      if (this.plainText && previous.content !== message.content) this.plainText.textContent = message.content;
+      if (message.role === "user" && previous.delivery !== message.delivery) this.updateDelivery(message);
+    }
+  }
+
+  private updateDelivery(message: ChatMessage): void {
+    if (!this.delivery) return;
+    this.delivery.textContent = message.delivery ? {
+      steering: "Steering",
+      queued: "Queued follow-up",
+      sent: "Follow-up sent",
+      "not-sent": "Not sent",
+    }[message.delivery] : "";
+    this.delivery.hidden = !message.delivery;
   }
 
   private updateAssistant(message: ChatMessage, previous?: ChatMessage): void {
@@ -123,8 +144,35 @@ export class MessageBubble extends Component {
       this.thinking.el.remove();
       this.thinking = undefined;
     }
+    this.updateActivity(message, previous);
     this.updateActions(message);
-    orderRows(this.el, [this.reasoning, this.tools, this.markdown?.el, this.incomplete, this.thinking?.el, this.actions]);
+    orderRows(this.el, [this.activity, this.markdown?.el, this.incomplete, this.thinking?.el, this.actions]);
+  }
+
+  private updateActivity(message: ChatMessage, previous?: ChatMessage): void {
+    const count = (message.reasoning ? 1 : 0) + message.toolCalls.length;
+    if (!count) {
+      this.activity?.remove();
+      this.activity = undefined;
+      this.activityLabel = undefined;
+      return;
+    }
+    if (!this.activity) {
+      this.activity = this.el.createEl("details", { cls: "gcv-activity" });
+      this.activity.open = !!message.streaming;
+      const summary = this.activity.createEl("summary");
+      createIcon(summary, "chevron-right", "gcv-activity__chevron");
+      this.activityLabel = summary.createSpan();
+    }
+    this.activityLabel!.textContent = `${count} ${count === 1 ? "step" : "steps"}`;
+    orderRows(this.activity, [this.reasoning, this.tools], this.activity.firstElementChild?.nextElementSibling);
+    if (!previous?.streaming && message.streaming) this.activity.open = true;
+    if (previous?.streaming && !message.streaming) {
+      if (this.activity.contains(this.activity.ownerDocument.activeElement)) {
+        this.activity.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
+      }
+      this.activity.open = false;
+    }
   }
 
   private updateReasoning(reasoning?: string): void {

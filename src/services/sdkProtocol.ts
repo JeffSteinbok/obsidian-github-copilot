@@ -37,7 +37,7 @@ export interface SdkCommands {
   connectorDiagnostics: [[string?], ConnectorDiagnostics];
   connectorInitialization: [[string], ConnectorInitialization];
   open: [[SdkSessionOptions, ToolDefinition[], string?], string];
-  send: [[string, string], void];
+  send: [[string, string, ("immediate" | undefined)?], void];
   abort: [[string], void];
   close: [[string], void];
   model: [[string, string, SdkSessionOptions["fusionTier"]], void];

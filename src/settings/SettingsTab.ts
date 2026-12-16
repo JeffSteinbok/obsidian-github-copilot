@@ -52,6 +52,19 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const plugin = this.plugin;
     return [
       {
+        name: plugin.manifest.name,
+        searchable: false,
+        render: (setting) => {
+          setting.settingEl.addClass("gcv-settings-about");
+          setting.setDesc(`Version ${plugin.manifest.version}`);
+          setting.descEl.createEl("a", {
+            text: "GitHub repository", href: "https://github.com/JeffSteinbok/obsidian-github-copilot", cls: "external-link",
+          }).setAttrs({ target: "_blank", rel: "noopener noreferrer" });
+          setting.descEl.createDiv({ text: "Unofficial plugin. Not affiliated with GitHub, GitHub Copilot, or Microsoft." });
+          setting.descEl.createDiv({ text: "Made with ♥ by Jeff Steinbok" });
+        },
+      },
+      {
         name: "Connection status",
         searchable: false,
         render: (setting) => this.renderStatus(setting),
@@ -202,10 +215,14 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         ],
       },
       {
-        name: "Having trouble?",
-        render: (setting) => this.addActions(setting, {
-          docs: "troubleshooting", actions: ["open-docs", "report-bug", "copy-diagnostics"],
-        }),
+        name: "Support",
+        desc: "Find help, report a problem, or copy diagnostics.",
+        render: (setting) => {
+          setting.settingEl.addClass("gcv-settings-support");
+          this.addActions(setting, {
+            docs: "troubleshooting", actions: ["open-docs", "report-bug", "copy-diagnostics"],
+          });
+        },
       },
     ];
   }

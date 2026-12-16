@@ -2,6 +2,7 @@ import { setIcon } from "obsidian";
 
 export function replaceIcon(icon: HTMLElement, name: string): void {
   icon.empty();
+  icon.setAttribute("data-gcv-icon", name);
   setIcon(icon, name);
 }
 
