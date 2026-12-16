@@ -50,10 +50,13 @@ function setup() {
   };
   const addControl = (build: (input: typeof control) => void) => build(control);
   const writeText = vi.fn().mockResolvedValue(undefined);
+  const descEl = document.createElement("div");
+  vi.spyOn(descEl, "createEl");
+  vi.spyOn(descEl, "createDiv");
   const setting = {
     settingEl: { addClass: vi.fn(), ownerDocument: { defaultView: { navigator: { clipboard: { writeText } } } } },
     setDesc: vi.fn(),
-    descEl: { createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }), createDiv: vi.fn() },
+    descEl,
     controlEl: { empty: vi.fn(), createSpan: vi.fn(() => document.createElement("span")), createEl: vi.fn().mockReturnValue({ setAttrs: vi.fn() }) },
     addText: addControl,
     addButton: addControl,
@@ -79,9 +82,14 @@ it("shows the installed plugin identity before other settings", () => {
   render("GitHub Copilot Vault Agent");
   expect(setting.setDesc).toHaveBeenCalledWith("Version 0.1.1");
   expect(setting.descEl.createEl).toHaveBeenCalledWith("a", expect.objectContaining({
-    text: "GitHub repository", href: "https://github.com/JeffSteinbok/obsidian-github-copilot",
+    href: "https://github.com/JeffSteinbok/obsidian-github-copilot",
   }));
-  expect(setting.descEl.createDiv).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("Not affiliated") }));
+  const link = setting.descEl.querySelector("a");
+  expect(link).toHaveTextContent("View on GitHub");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(link?.querySelector('[data-gcv-icon="gcv-github"]')).toHaveAttribute("aria-hidden", "true");
+  expect(setting.descEl.createDiv).toHaveBeenCalledWith({ text: "Unofficial plugin. Not affiliated with GitHub or Microsoft." });
   expect(setting.descEl.createDiv).toHaveBeenCalledWith(expect.objectContaining({ text: "Made with ♥ by Jeff Steinbok" }));
 });
 

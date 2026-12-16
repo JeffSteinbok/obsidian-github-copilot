@@ -20,6 +20,12 @@ export function installObsidianDom(ownerWindow: Window & typeof globalThis): voi
   };
   prototype.createDiv = function (info, callback) { return this.createEl("div", info, callback); };
   prototype.createSpan = function (info, callback) { return this.createEl("span", info, callback); };
+  prototype.setAttrs = function (attrs) {
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === null) this.removeAttribute(name);
+      else this.setAttribute(name, String(value));
+    }
+  };
   prototype.empty = function () { this.replaceChildren(); };
   prototype.appendText = function (value) { this.append(value); };
   prototype.addClass = function (...classes) { this.classList.add(...classes); };

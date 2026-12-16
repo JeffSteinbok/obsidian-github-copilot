@@ -1,6 +1,8 @@
 import { Notice, PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
 import { errorActions } from "../components/ErrorCallout";
+import { createIcon } from "../components/Icon";
+import { GITHUB_ICON } from "../icons";
 import { pathFailure } from "../services/errors";
 import { docsUrl } from "../services/docs";
 import { resolveCliPath, resolveNodePath, type PathResolution } from "../services/cliPath";
@@ -57,10 +59,13 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         render: (setting) => {
           setting.settingEl.addClass("gcv-settings-about");
           setting.setDesc(`Version ${plugin.manifest.version}`);
-          setting.descEl.createEl("a", {
-            text: "GitHub repository", href: "https://github.com/JeffSteinbok/obsidian-github-copilot", cls: "external-link",
-          }).setAttrs({ target: "_blank", rel: "noopener noreferrer" });
-          setting.descEl.createDiv({ text: "Unofficial plugin. Not affiliated with GitHub, GitHub Copilot, or Microsoft." });
+          const link = setting.descEl.createEl("a", {
+            href: "https://github.com/JeffSteinbok/obsidian-github-copilot", cls: "gcv-settings-github",
+            attr: { target: "_blank", rel: "noopener noreferrer" },
+          });
+          createIcon(link, GITHUB_ICON);
+          link.appendText("View on GitHub");
+          setting.descEl.createDiv({ text: "Unofficial plugin. Not affiliated with GitHub or Microsoft." });
           setting.descEl.createDiv({ text: "Made with ♥ by Jeff Steinbok" });
         },
       },
