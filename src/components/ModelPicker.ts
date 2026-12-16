@@ -1,11 +1,11 @@
-import { Component } from "obsidian";
+import { Component, setTooltip } from "obsidian";
 import { labelFor, shortBadge, type ModelOption } from "../services/models";
-import { COPILOT_ICON } from "../icons";
+import { COPILOT_COLOR_ICON } from "../icons";
 import { createIcon, replaceIcon } from "./Icon";
 
 function modelIcon(value: string, option?: ModelOption): string {
-  if (value.startsWith("fusion:")) return "sparkles";
-  if (!value || value === "auto" || option?.group === "auto") return COPILOT_ICON;
+  if (value.startsWith("fusion:")) return COPILOT_COLOR_ICON;
+  if (!value || value === "auto" || option?.group === "auto") return COPILOT_COLOR_ICON;
   const model = `${value} ${option?.label ?? ""}`.toLowerCase();
   const vendor = (option?.vendor ?? "").toLowerCase();
   const providers: Array<[RegExp, string]> = [
@@ -47,7 +47,7 @@ export class ModelPicker extends Component {
   private readonly label: HTMLSpanElement;
   private options: ModelOption[] = [];
   private value = "";
-  private iconName = COPILOT_ICON;
+  private iconName = COPILOT_COLOR_ICON;
   private filter = "";
   private popup?: { scope: Component; list: HTMLDivElement };
 
@@ -55,10 +55,10 @@ export class ModelPicker extends Component {
     super();
     this.el = parent.createDiv({ cls: "gcv-picker" });
     this.trigger = this.el.createEl("button", {
-      cls: "gcv-chip", title: "Choose model",
+      cls: "gcv-chip",
       attr: { "aria-haspopup": "listbox", "aria-expanded": "false" },
     });
-    this.icon = createIcon(this.trigger, COPILOT_ICON);
+    this.icon = createIcon(this.trigger, COPILOT_COLOR_ICON);
     this.label = this.trigger.createSpan({ cls: "gcv-chip__text" });
     createIcon(this.trigger, "chevron-down", "gcv-chip__chev");
     this.registerDomEvent(this.trigger, "click", () => {
@@ -88,7 +88,9 @@ export class ModelPicker extends Component {
     this.value = value;
     this.trigger.disabled = disabled || options.length === 0;
     this.label.textContent = options.length ? labelFor(value, options) : disabled ? "Loading models…" : emptyLabel;
-    this.trigger.title = [labelFor(value, options), selected?.description].filter(Boolean).join(" — ");
+    const tooltip = [this.label.textContent, selected?.description].filter(Boolean).join(" — ");
+    setTooltip(this.trigger, tooltip, { placement: "top" });
+    this.trigger.setAttribute("aria-label", tooltip);
     if (changed && this.popup) this.renderOptions(this.popup.list);
   }
 
@@ -169,8 +171,11 @@ export class ModelPicker extends Component {
     list.empty();
     if (!this.filter) {
       const button = this.createOption(list, "");
-      button.createSpan({ cls: "gcv-option__label", text: "Default" });
+      const label = button.createSpan({ cls: "gcv-option__label" });
+      createIcon(label, "check", "gcv-option__check");
+      label.createSpan({ cls: "gcv-option__name", text: "Default" });
       button.createSpan({ cls: "gcv-option__desc", text: "Use Copilot's default model" });
+      setTooltip(button, "Default — Use Copilot's default model", { placement: "top" });
     }
     const groups = groupOptions(this.options, this.filter);
     for (const { title, items } of groups) {
@@ -179,11 +184,12 @@ export class ModelPicker extends Component {
       for (const option of items) {
         const button = this.createOption(group, option.value);
         const label = button.createSpan({ cls: "gcv-option__label" });
+        createIcon(label, "check", "gcv-option__check");
         createIcon(label, modelIcon(option.value, option));
         label.createSpan({ cls: "gcv-option__name", text: option.label });
         if (option.badge) label.createSpan({ cls: "gcv-option__badge", text: shortBadge(option.badge), title: option.badge });
-        if (option.value === this.value) createIcon(label, "check", "gcv-option__check");
-        if (option.description) button.createSpan({ cls: "gcv-option__desc", text: option.description, title: option.description });
+        if (option.description) button.createSpan({ cls: "gcv-option__desc", text: option.description });
+        setTooltip(button, [option.label, option.description].filter(Boolean).join(" — "), { placement: "top" });
       }
     }
     if (!groups.length) list.createDiv({ cls: "gcv-empty-hint", text: `No models match “${this.filter}”.` });
