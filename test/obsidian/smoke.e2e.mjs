@@ -22,7 +22,8 @@ describe("BRAT release install", () => {
 
   it("opens settings and reads a vault note through the SDK", async () => {
     const main = await browser.getWindowHandle();
-    await $('.gcv-header [aria-label="Settings"]').click();
+    await $('.gcv-header [aria-label="More options"]').click();
+    await $('//*[contains(concat(" ", normalize-space(@class), " "), " menu-item-title ") and normalize-space(.)="Settings"]').click();
     // Settings can open in a separate window.
     await browser.waitUntil(async () => {
       const settings = (await browser.getWindowHandles()).find(handle => handle !== main);
