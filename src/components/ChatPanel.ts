@@ -132,7 +132,9 @@ export class ChatPanel extends Component {
     const connectionChanged = connection !== previous?.connection || connectionError !== previous?.connectionError;
     if (connectionChanged) this.updateBanner(state);
     if (connectionChanged || busy !== previous?.busy) {
-      this.composer.update(busy, !canSend, canSend ? "Ask Copilot anything about your vault…" : "Copilot is not connected yet");
+      this.composer.update(busy, !canSend, canSend
+        ? busy ? (this.context.settings().agentMode ? "Queue a follow-up…" : "Steer the response…") : "Ask Copilot anything about your vault…"
+        : "Copilot is not connected yet", this.context.settings().agentMode);
     }
     if (connection !== previous?.connection || models !== previous?.models || model !== previous?.model ||
       (models.length === 0 && emptyChanged)) {

@@ -40,6 +40,30 @@ describe("chat input", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toHaveValue("Draft");
   });
+
+  it("allows steering while a previous submission is pending and keeps stop available", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: boolean) => void;
+    let component!: ChatInput;
+    const onSend = vi.fn().mockImplementationOnce(() => {
+      component.update(true, false, "Steer the response…");
+      return new Promise<boolean>((resolve) => { finish = resolve; });
+    })
+      .mockResolvedValue(true);
+    const onStop = vi.fn();
+    component = mount((parent) => new ChatInput(parent, onSend, onStop)).component;
+    component.update(false, false, "Message");
+    const input = screen.getByRole("textbox");
+    await user.type(input, "First{Enter}");
+    expect(input).toHaveValue("");
+    await user.type(input, "Steer{Enter}");
+    expect(onSend).toHaveBeenNthCalledWith(2, "Steer");
+    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Send steering message" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledOnce();
+    finish(true);
+  });
 });
 
 describe("model picker", () => {

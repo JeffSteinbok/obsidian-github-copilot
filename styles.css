@@ -136,6 +136,15 @@
 .gcv-msg--assistant {
   align-self: stretch;
 }
+.gcv-msg__delivery {
+  display: block;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+.gcv-msg__delivery[hidden],
+.gcv-send[hidden] {
+  display: none;
+}
 .gcv-msg--error {
   padding: 8px 12px;
   border-radius: var(--gcv-radius);
@@ -177,6 +186,34 @@
 }
 
 /* Reasoning + tools */
+.gcv-activity {
+  margin-bottom: 8px;
+}
+.gcv-activity > summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  cursor: pointer;
+  list-style: none;
+}
+.gcv-activity > summary::-webkit-details-marker {
+  display: none;
+}
+.gcv-activity > summary:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.gcv-activity[open] > summary .gcv-activity__chevron {
+  transform: rotate(90deg);
+}
+.gcv-activity > summary:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+}
 .gcv-reasoning,
 .gcv-tool {
   margin: 0 0 6px;
@@ -198,6 +235,16 @@
 .gcv-reasoning > summary::-webkit-details-marker,
 .gcv-tool > summary::-webkit-details-marker {
   display: none;
+}
+.gcv-reasoning > summary::before,
+.gcv-tool > summary::before {
+  content: "›";
+  font-size: 1.2em;
+  line-height: 1;
+}
+.gcv-reasoning[open] > summary::before,
+.gcv-tool[open] > summary::before {
+  transform: rotate(90deg);
 }
 .gcv-reasoning > summary:hover,
 .gcv-tool > summary:hover {
@@ -399,7 +446,7 @@
   height: var(--gcv-composer-height, auto);
   min-height: 44px;
   padding: 10px 12px 4px;
-  font-size: var(--font-ui-medium);
+  font-size: var(--font-ui-small);
   line-height: 1.45;
   max-height: 240px;
   caret-color: var(--interactive-accent);

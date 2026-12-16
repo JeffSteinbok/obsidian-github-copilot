@@ -17,6 +17,7 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "error" | "notice";
   content: string;
+  delivery?: "steering" | "queued" | "sent" | "not-sent";
   reasoning?: string;
   toolCalls: ToolCall[];
   streaming?: boolean;
