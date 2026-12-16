@@ -15,12 +15,12 @@ const SUGGESTIONS = [
   { icon: "file-text", text: "Summarize the note I have open" },
   { icon: "search", text: "Find my notes about " },
   { icon: "list-checks", text: "List the open action items in this note" },
-  { icon: "link", text: "Suggest related notes I should link from this one" },
 ];
 
 export class ChatPanel extends Component {
   readonly el: HTMLDivElement;
   private readonly dot: HTMLSpanElement;
+  private readonly connectionStatus: HTMLSpanElement;
   private readonly newChat: HTMLButtonElement;
   private readonly scroller: HTMLDivElement;
   private readonly composer: ChatInput;
@@ -47,6 +47,7 @@ export class ChatPanel extends Component {
     title.createSpan({ text: "Copilot" });
     title.createSpan({ cls: "gcv-header__version", text: `v${context.pluginVersion}` });
     this.dot = title.createSpan();
+    this.connectionStatus = title.createSpan({ cls: "gcv-header__status", attr: { "aria-live": "polite" } });
     const actions = header.createDiv({ cls: "gcv-header__actions" });
     this.newChat = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "New chat" } });
     createIcon(this.newChat, "square-pen");
@@ -64,7 +65,8 @@ export class ChatPanel extends Component {
     this.scroller = this.el.createDiv({ cls: "gcv-messages" });
     this.registerDomEvent(this.scroller, "scroll", () => {
       const el = this.scroller;
-      this.pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      this.pinned = (!!this.welcome && !this.permission && !this.stalled) ||
+        el.scrollHeight - el.scrollTop - el.clientHeight < 48;
     });
 
     this.composer = this.addChild(new ChatInput(this.el, (text) => {
@@ -129,6 +131,7 @@ export class ChatPanel extends Component {
     if (connection !== previous?.connection || login !== previous?.login) {
       this.dot.className = `gcv-dot gcv-dot--${connection}`;
       this.dot.title = connected ? `Connected${login ? ` as ${login}` : ""}` : connection;
+      this.connectionStatus.textContent = connection === "starting" ? "Connecting…" : "";
     }
     const connectionChanged = connection !== previous?.connection || connectionError !== previous?.connectionError;
     if (connectionChanged) this.updateBanner(state);
@@ -175,8 +178,13 @@ export class ChatPanel extends Component {
     if (emptyChanged || busy !== previous?.busy) {
       this.newChat.disabled = empty && !busy;
     }
-    if (this.pinned && (messages !== previous?.messages || permission !== previous?.permission)) {
-      this.scroller.scrollTop = this.scroller.scrollHeight;
+    if (messages !== previous?.messages || permission !== previous?.permission) {
+      if (empty && !permission && !stalled) {
+        this.scroller.scrollTop = 0;
+        this.pinned = true;
+      } else if (this.pinned) {
+        this.scroller.scrollTop = this.scroller.scrollHeight;
+      }
     }
   }
 
@@ -187,11 +195,7 @@ export class ChatPanel extends Component {
     }
     this.banner?.remove();
     this.banner = undefined;
-    if (connection === "starting") {
-      this.banner = this.el.createDiv({ cls: "gcv-banner" });
-      createIcon(this.banner, "loader", "gcv-spin");
-      this.banner.appendText(" Starting Copilot…");
-    } else if (connection === "error" && connectionError) {
+    if (connection === "error" && connectionError) {
       this.bannerCallout = this.addChild(new ErrorCallout(this.el, this.context, {
         error: connectionError, className: "gcv-banner gcv-banner--error",
       }));

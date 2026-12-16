@@ -51,6 +51,14 @@
   font-weight: var(--font-normal);
   color: var(--text-muted);
 }
+.gcv-header__status {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
+}
+.gcv-header__status:empty {
+  display: none;
+}
 .gcv-header__actions {
   display: flex;
   gap: 2px;
@@ -377,7 +385,7 @@
 /* Welcome */
 .gcv-welcome {
   margin: auto 0;
-  padding: 16px 4px;
+  padding: 4px;
   text-align: center;
 }
 .gcv-welcome__logo {

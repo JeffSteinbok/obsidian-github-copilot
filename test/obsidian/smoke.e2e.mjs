@@ -20,6 +20,37 @@ describe("BRAT release install", () => {
     await $(".gcv-dot--ready").waitForExist();
   });
 
+  it("fits the welcome content without overflow and scrolls when the pane is short", async () => {
+    const sizes = await browser.executeObsidian(() => {
+      const scroller = document.querySelector(".gcv-messages");
+      const lastButton = scroller.querySelector(".gcv-suggestion:last-child");
+      const originalStyle = scroller.getAttribute("style");
+      try {
+        scroller.style.width = "382px";
+        scroller.style.boxSizing = "border-box";
+        scroller.style.flex = "0 0 280px";
+        const fit = { client: scroller.clientHeight, scroll: scroller.scrollHeight };
+        scroller.style.flex = "0 0 140px";
+        scroller.scrollTop = scroller.scrollHeight;
+        const short = {
+          client: scroller.clientHeight,
+          scroll: scroller.scrollHeight,
+          top: scroller.scrollTop,
+          buttonBottom: lastButton.getBoundingClientRect().bottom,
+          scrollerBottom: scroller.getBoundingClientRect().bottom,
+        };
+        return { fit, short };
+      } finally {
+        if (originalStyle === null) scroller.removeAttribute("style");
+        else scroller.setAttribute("style", originalStyle);
+        scroller.scrollTop = 0;
+      }
+    });
+    assert.ok(sizes.fit.scroll <= sizes.fit.client, `Welcome overflows at 280px: ${JSON.stringify(sizes.fit)}`);
+    assert.ok(sizes.short.scroll > sizes.short.client && sizes.short.top > 0);
+    assert.ok(sizes.short.buttonBottom <= sizes.short.scrollerBottom);
+  });
+
   it("opens settings and reads a vault note through the SDK", async () => {
     const main = await browser.getWindowHandle();
     // WebDriver cannot inspect macOS native menus.
