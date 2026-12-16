@@ -51,50 +51,6 @@ beforeEach(() => {
   bridge.terminate.mockReset().mockResolvedValue(undefined);
 });
 
-it("sends in-flight SDK messages using immediate steering", async () => {
-  const { store, service } = make();
-  await service.connect();
-  await service.send("First");
-  expect(await service.send("Change direction")).toBe(true);
-  expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Change direction", "immediate");
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({
-    role: "user", content: "Change direction", delivery: "steering",
-  }));
-  expect(store.getState().busy).toBe(true);
-  await service.dispose();
-});
-
-it("queues ACP follow-ups until the active response finishes, and cancels unsent ones on stop", async () => {
-  const { store, service, settings } = make();
-  settings.agentMode = true;
-  await service.connect();
-  await service.send("First");
-  await service.send("Follow-up");
-  await service.send("Cancel this");
-  expect(bridge.call).not.toHaveBeenCalledWith("send", "session-1", "Follow-up");
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Follow-up", delivery: "queued" }));
-  bridge.callbacks!.event("session-1", { type: "session.idle", data: {} });
-  await vi.waitFor(() => expect(bridge.call).toHaveBeenCalledWith("send", "session-1", "Follow-up"));
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Follow-up", delivery: "sent" }));
-  await service.stop();
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Cancel this", delivery: "not-sent" }));
-  expect(bridge.call).not.toHaveBeenCalledWith("send", "session-1", "Cancel this");
-  await service.dispose();
-});
-
-it("retains a failed steering message as not sent", async () => {
-  const { store, service } = make();
-  await service.connect();
-  await service.send("First");
-  bridge.call.mockImplementation(async (method: string, ...args: unknown[]) => {
-    if (method === "send" && args[2] === "immediate") throw new Error("steering unavailable");
-  });
-  expect(await service.send("Try this")).toBe(false);
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: "Try this", delivery: "not-sent" }));
-  expect(store.getState().messages).toContainEqual(expect.objectContaining({ content: expect.stringContaining("Could not send steering") }));
-  await service.dispose();
-});
-
 it("connects once, opens a session lazily, and reuses it across turns", async () => {
   const { app, store, service } = make();
   app.workspace.getActiveFile.mockReturnValue(new TFile("Notes/Today.md"));

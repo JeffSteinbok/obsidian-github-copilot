@@ -22,7 +22,6 @@ export class CopilotService {
   private client?: Bridge;
   private readonly deps: CopilotDependencies;
   private session?: string;
-  private sessionAgentMode = false;
   private sessionPromise?: Promise<string>;
   private contextReset?: "resume-failed" | "model-unavailable";
   private sessionRefresh?: "resume" | "fresh";
@@ -35,7 +34,6 @@ export class CopilotService {
   private stallTimer?: number;
   private lastFailureKind?: "api" | "transport";
   private lastPrompt?: { text: string; notePath?: string };
-  private queuedFollowUps: { id: string; text: string; notePath?: string }[] = [];
   private invalidModel?: string;
   private pendingPermissions = new Map<string, { prompt: PermissionPrompt; resolve: (decision: Decision) => void }>();
   private sessionApprovals = new Set<string>();
@@ -210,7 +208,6 @@ export class CopilotService {
         }
         if (this.client !== client) throw new Error("Copilot disconnected while opening a session.");
         this.session = session;
-        this.sessionAgentMode = !!options.agentMode;
         if (options.managedConnectors && !options.agentMode) {
           const result = await this.withTimeout(
             client.call("connectorInitialization", session), this.timeoutMs, "Checking cloud connectors",
@@ -236,49 +233,7 @@ export class CopilotService {
 
   send(prompt: string, opts: { includeActiveNote?: boolean } = {}): Promise<boolean> {
     const notePath = opts.includeActiveNote ? this.app.workspace.getActiveFile()?.path : undefined;
-    const text = prompt.trim();
-    return this.store.getState().busy ? this.sendDuringTurn(text, notePath) : this.sendTurn(text, notePath);
-  }
-
-  private async sendDuringTurn(text: string, notePath?: string): Promise<boolean> {
-    if (!text || this.disposed || this.newChatPromise || this.store.getState().connection !== "ready") return false;
-    const client = this.client;
-    const session = this.session;
-    if (!client || !session || !this.acceptingEvents || this.sessionAgentMode) {
-      const message = chatActions.addMessage(this.store, { role: "user", content: text, delivery: "queued" });
-      this.queuedFollowUps.push({ id: message.id, text, notePath });
-      return true;
-    }
-    const message = chatActions.addMessage(this.store, { role: "user", content: text, delivery: "steering" });
-    const full = notePath ? `${text}\n\n(The user is currently viewing the note "${notePath}". Read it with vault_read_note if relevant.)` : text;
-    try {
-      await client.call("send", session, full, "immediate");
-      return true;
-    } catch (error) {
-      chatActions.updateMessage(this.store, message.id, () => ({ delivery: "not-sent" }));
-      const problem = this.classifyTurn(error);
-      this.logFailure(problem);
-      chatActions.addMessage(this.store, { role: "notice", content: `Could not send steering: ${problem.message}`, error: problem });
-      return false;
-    }
-  }
-
-  private cancelQueuedFollowUps(): void {
-    for (const message of this.queuedFollowUps.splice(0)) {
-      chatActions.updateMessage(this.store, message.id, () => ({ delivery: "not-sent" }));
-    }
-  }
-
-  private sendNextFollowUp(): void {
-    const next = this.queuedFollowUps.shift();
-    if (!next) return;
-    chatActions.updateMessage(this.store, next.id, () => ({ delivery: "sent" }));
-    void this.sendTurn(next.text, next.notePath, true).then((sent) => {
-      if (!sent) {
-        chatActions.updateMessage(this.store, next.id, () => ({ delivery: "not-sent" }));
-        this.cancelQueuedFollowUps();
-      }
-    });
+    return this.sendTurn(prompt.trim(), notePath);
   }
 
   private async sendTurn(text: string, notePath?: string, retry = false): Promise<boolean> {
@@ -368,7 +323,6 @@ export class CopilotService {
   }
 
   private failTurn(error: CopilotError): void {
-    this.cancelQueuedFollowUps();
     this.logFailure(error);
     const mayRetry = this.store.getState().busy && error.actions.includes("retry");
     this.endTurn(error);
@@ -417,7 +371,6 @@ export class CopilotService {
   }
 
   async stop(): Promise<void> {
-    this.cancelQueuedFollowUps();
     const turn = ++this.turnId;
     const wasSending = this.acceptingEvents;
     this.acceptingEvents = false;
@@ -570,10 +523,7 @@ export class CopilotService {
       case "idle":
         this.logger.log("debug", "turn.idle");
         if (update.aborted) this.failTurn(this.classifyTurn(new Error()));
-        else {
-          this.endTurn();
-          this.sendNextFollowUp();
-        }
+        else this.endTurn();
         break;
     }
   }
@@ -588,7 +538,6 @@ export class CopilotService {
   }
 
   private invalidateSession(): void {
-    this.cancelQueuedFollowUps();
     this.turnId++;
     this.session = undefined;
     this.sessionPromise = undefined;
