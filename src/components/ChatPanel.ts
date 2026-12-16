@@ -15,7 +15,6 @@ const SUGGESTIONS = [
   { icon: "file-text", text: "Summarize the note I have open" },
   { icon: "search", text: "Find my notes about " },
   { icon: "list-checks", text: "List the open action items in this note" },
-  { icon: "link", text: "Suggest related notes I should link from this one" },
 ];
 
 export class ChatPanel extends Component {

@@ -45,6 +45,9 @@ it("explains when ACP models will load and when they are unavailable", () => {
 it("uses a suggestion as an editable draft and includes the active note", async () => {
   const user = userEvent.setup();
   const { service, app, view } = setup();
+  expect(screen.queryByRole("button", { name: "Suggest related notes I should link from this one" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Find my notes about" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "List the open action items in this note" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: /summarize the note/i }));
   expect(screen.getByRole("textbox")).toHaveValue("Summarize the note I have open");
   await user.click(screen.getByRole("button", { name: "Send" }));
