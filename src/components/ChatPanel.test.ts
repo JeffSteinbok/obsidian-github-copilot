@@ -75,6 +75,16 @@ it("routes header controls and saves the selected model", async () => {
   expect(service.setModel).toHaveBeenCalledWith("auto");
 });
 
+it("opens plugin settings from the more options menu", async () => {
+  const { context } = setup();
+  await userEvent.setup().click(screen.getByRole("button", { name: "More options" }));
+  const settings = Menu.last?.items.find((item) => item.title === "Settings");
+  expect(settings).toBeDefined();
+  settings?.onClick?.();
+  expect(context.openSettings).toHaveBeenCalledOnce();
+  expect(Menu.last?.items.some((item) => item.title === "Copy diagnostics")).toBe(true);
+});
+
 it("shows connection failures and invokes reconnect", async () => {
   const user = userEvent.setup();
   const { store, service } = setup();

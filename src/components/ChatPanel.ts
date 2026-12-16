@@ -57,8 +57,11 @@ export class ChatPanel extends Component {
     const more = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "More options" } });
     createIcon(more, "more-vertical");
     this.registerDomEvent(more, "click", (event) => {
-      new Menu().addItem((item) => item.setTitle("Copy diagnostics").setIcon("clipboard-copy")
-        .onClick(() => void this.copyDiagnostics())).showAtMouseEvent(event);
+      new Menu()
+        .addItem((item) => item.setTitle("Copy diagnostics").setIcon("clipboard-copy")
+          .onClick(() => void this.copyDiagnostics()))
+        .addItem((item) => item.setTitle("Settings").setIcon("settings").onClick(openSettings))
+        .showAtMouseEvent(event);
     });
     this.el.createDiv({ cls: "gcv-disclaimer", text: "Unofficial Copilot plugin · Not affiliated with GitHub or Microsoft" });
     this.scroller = this.el.createDiv({ cls: "gcv-messages" });
