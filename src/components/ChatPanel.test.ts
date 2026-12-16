@@ -66,9 +66,7 @@ it("routes header controls and saves the selected model", async () => {
   const { service, context, store } = setup();
   store.setState({ messages: [{ id: "u", role: "user", content: "Hello", toolCalls: [] }] });
   await user.click(screen.getByRole("button", { name: "New chat" }));
-  await user.click(screen.getByRole("button", { name: "Settings" }));
   expect(service.newChat).toHaveBeenCalledOnce();
-  expect(context.openSettings).toHaveBeenCalledOnce();
   await user.click(screen.getByRole("button", { name: /default model/i }));
   await user.click(screen.getByRole("option", { name: "Auto" }));
   expect(context.updateSettings).toHaveBeenCalledWith({ model: "auto" });
@@ -77,6 +75,7 @@ it("routes header controls and saves the selected model", async () => {
 
 it("opens plugin settings from the more options menu", async () => {
   const { context } = setup();
+  expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
   await userEvent.setup().click(screen.getByRole("button", { name: "More options" }));
   const settings = Menu.last?.items.find((item) => item.title === "Settings");
   expect(settings).toBeDefined();
@@ -187,7 +186,7 @@ it("updates only changed chat rows through tool and markdown streaming, then cle
   const userMessage = { id: "u", role: "user", content: "Question", toolCalls: [] } as const;
   const tool = { id: "t", name: "vault_search", status: "running", args: { query: "work" } } as const;
   const assistant: ChatMessage = { id: "a", role: "assistant", content: "", reasoning: "Looking up", streaming: true, toolCalls: [tool] };
-  const settings = screen.getByRole("button", { name: "Settings" });
+  const more = screen.getByRole("button", { name: "More options" });
   const welcome = screen.getByRole("heading");
   store.setState({ busy: true, messages: [{ ...userMessage, toolCalls: [] }, assistant] });
   const userRow = screen.getByText("Question");
@@ -213,7 +212,7 @@ it("updates only changed chat rows through tool and markdown streaming, then cle
   expect(screen.getByText("Search unavailable").closest("details")).toBe(toolDetails);
   expect(screen.getByText("Search unavailable")).toBeVisible();
   expect(screen.getByRole("timer", { name: "Responding" })).toBe(timer);
-  expect(screen.getByRole("button", { name: "Settings" })).toBe(settings);
+  expect(screen.getByRole("button", { name: "More options" })).toBe(more);
 
   store.setState({ busy: false, messages: [store.getState().messages[0], {
     ...assistant, reasoning: undefined, toolCalls: [], content: "Final **answer**", streaming: false, model: "Example",
@@ -257,15 +256,12 @@ it("shows one expandable step group, collapses it after the response, and lets i
 
 it("places connection, stall, and permission notices around the messages and removes each independently", async () => {
   const user = userEvent.setup();
-  const { app, context, store, service } = setup();
+  const { app, store, service } = setup();
   const workspaceListener = app.workspace.on.mock.calls[0][1];
   workspaceListener(null);
   expect(screen.getByRole("button", { name: "No note open" })).toBeVisible();
   workspaceListener(new TFile("notes/Next.md"));
   expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Settings" }));
-  expect(context.openSettings).toHaveBeenCalledOnce();
-
   const stalled = { ...classifyError(failure("network"), "turn"), actions: ["stop", "new-chat"] as const };
   const permission = { id: "p", title: "Edit note", kind: "custom-tool" };
   store.setState({ connection: "starting", permission });

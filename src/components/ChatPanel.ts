@@ -51,9 +51,6 @@ export class ChatPanel extends Component {
     this.newChat = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "New chat" } });
     createIcon(this.newChat, "square-pen");
     this.registerDomEvent(this.newChat, "click", () => void service.newChat());
-    const settings = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "Settings" } });
-    createIcon(settings, "settings");
-    this.registerDomEvent(settings, "click", openSettings);
     const more = actions.createEl("button", { cls: "clickable-icon", attr: { "aria-label": "More options" } });
     createIcon(more, "more-vertical");
     this.registerDomEvent(more, "click", (event) => {
