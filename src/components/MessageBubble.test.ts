@@ -39,6 +39,7 @@ it("renders completed tool details and inserts the response into the active note
   });
   expect(await screen.findByText("Answer")).toBeInTheDocument();
   expect(screen.getByText("Read note · note.md")).toBeInTheDocument();
+  await user.click(screen.getByText("1 step"));
   await user.click(screen.getByText("Read note · note.md"));
   expect(screen.getByText("note content")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Insert into note" }));
@@ -104,7 +105,7 @@ it("summarizes running tools and abbreviates long targets only in the summary", 
   const user = userEvent.setup();
   const query = "a".repeat(61);
   setup({
-    id: "m", role: "assistant", content: "", toolCalls: [
+    id: "m", role: "assistant", content: "", streaming: true, toolCalls: [
       { id: "t", name: "vault_search", status: "running", args: { query } },
       { id: "u", name: "custom_lookup", status: "done" },
     ],
