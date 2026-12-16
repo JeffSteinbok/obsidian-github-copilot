@@ -1,0 +1,188 @@
+name: Protected release
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        required: true
+        type: string
+      phase:
+        required: true
+        type: string
+      bump:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protected-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: inputs.phase == 'prepare'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^24.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Create version branch
+        id: version
+        env:
+          KIND: ${{ inputs.kind }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          if [[ "$KIND" == stable ]]; then
+            case "$BUMP" in patch|minor|major) ;; *) exit 1 ;; esac
+            npm version "$BUMP" --no-git-tag-version
+            node scripts/sync-beta-manifest.mjs
+            VERSION=$(node -p 'require("./manifest.json").version')
+            git add package.json package-lock.json manifest.json manifest-beta.json versions.json
+          elif [[ "$KIND" == beta ]]; then
+            VERSION=$(node scripts/next-beta-version.mjs "$BUMP")
+            git add manifest-beta.json
+          else
+            echo "::error::Unknown release kind: $KIND"
+            exit 1
+          fi
+          BRANCH="release/$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -m "chore: release $VERSION"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Open version PR
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN != 'REPLACE_WITH_REAL_FINE_GRAINED_TOKEN' && secrets.PAT_TOKEN || github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ steps.version.outputs.branch }}
+        run: |
+          set -euo pipefail
+          if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+            --title "chore: release $VERSION" \
+            --body "Version bump for $VERSION. Merge only after every check passes."; then
+            echo "::error::Could not open the version PR. Open a PR from $BRANCH to main with an authorized account; do not rerun prepare."
+            exit 1
+          fi
+
+  publish:
+    if: inputs.phase == 'publish'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      PLUGIN_DIR: github-copilot-vault
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^24.15.0'
+          cache: npm
+      - run: npm ci
+      - name: Verify merged version PR and main checks
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          if [[ "$KIND" == stable ]]; then
+            VERSION=$(node -p 'require("./manifest.json").version')
+          elif [[ "$KIND" == beta ]]; then
+            VERSION=$(node -p 'require("./manifest-beta.json").version')
+          else
+            echo "::error::Unknown release kind: $KIND"
+            exit 1
+          fi
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            | jq -e --arg version "$VERSION" --arg sha "$GITHUB_SHA" \
+              'any(.[]; .merged_at != null and .merge_commit_sha == $sha and .base.ref == "main" and .head.ref == ("release/" + $version))' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
+            > "$RUNNER_TEMP/main-runs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            > "$RUNNER_TEMP/release-jobs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            > "$RUNNER_TEMP/main-checks.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" \
+            > "$RUNNER_TEMP/main-statuses.json"
+          node scripts/verify-release-checks.mjs "$RUNNER_TEMP/main-runs.json" "$RUNNER_TEMP/main-checks.json" \
+            "$RUNNER_TEMP/main-statuses.json" "$RUNNER_TEMP/release-jobs.json"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Build release assets
+        env:
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          npm run build
+          mkdir -p "$RUNNER_TEMP/$PLUGIN_DIR"
+          cp main.js styles.css "$RUNNER_TEMP/$PLUGIN_DIR/"
+          if [[ "$KIND" == beta ]]; then
+            cp manifest-beta.json "$RUNNER_TEMP/$PLUGIN_DIR/manifest.json"
+          else
+            cp manifest.json "$RUNNER_TEMP/$PLUGIN_DIR/manifest.json"
+          fi
+      - name: Rebuild and compare assets
+        env:
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          MANIFEST=manifest.json
+          if [[ "$KIND" == beta ]]; then MANIFEST=manifest-beta.json; fi
+          bash scripts/build-release-assets.sh "$GITHUB_SHA" "$RUNNER_TEMP/rebuilt" "$MANIFEST"
+          for asset in main.js manifest.json styles.css; do
+            cmp "$RUNNER_TEMP/$PLUGIN_DIR/$asset" "$RUNNER_TEMP/rebuilt/$asset"
+          done
+      - name: Attest build artifacts
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/main.js
+            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/manifest.json
+            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/styles.css
+      - name: Verify release asset attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/$PLUGIN_DIR"
+          for asset in main.js manifest.json styles.css; do
+            gh attestation verify "$asset" --bundle "$ATTESTATION_BUNDLE" \
+              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-common.yml"
+          done
+      - name: Tag main and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          KIND: ${{ inputs.kind }}
+        run: |
+          set -euo pipefail
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$GITHUB_SHA" ]]
+          git tag "$VERSION" "$GITHUB_SHA"
+          git push origin "refs/tags/$VERSION"
+          cd "$RUNNER_TEMP/$PLUGIN_DIR"
+          if [[ "$KIND" == beta ]]; then
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes --title "Beta $VERSION" main.js manifest.json styles.css
+          else
+            gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" main.js manifest.json styles.css
+          fi

@@ -3,109 +3,31 @@ name: Pre-release (BRAT beta)
 on:
   workflow_dispatch:
     inputs:
+      phase:
+        description: Prepare a version PR or publish the merged version
+        type: choice
+        required: true
+        options: [prepare, publish]
       bump:
-        description: Beta version increment
+        description: Beta version increment (prepare only)
         type: choice
         required: true
         default: patch-beta
         options: [patch-beta, minor-beta, major-beta]
 
 permissions:
-  contents: read
-
-concurrency:
-  group: beta-release
-  cancel-in-progress: false
+  contents: write
+  pull-requests: write
+  actions: read
+  id-token: write
+  attestations: write
 
 jobs:
-  check:
+  release:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-
-  publish:
-    needs: check
-    env:
-      PLUGIN_DIR: github-copilot-vault
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # A placeholder is ignored; the PAT is used only after it is replaced with a real token.
-          token: ${{ secrets.PAT_TOKEN != 'REPLACE_WITH_REAL_FINE_GRAINED_TOKEN' && secrets.PAT_TOKEN || github.token }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '^24.15.0'
-          cache: npm
-      - run: npm ci
-      - name: Bump beta version and build release assets
-        id: version
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          set -euo pipefail
-          VERSION=$(node scripts/next-beta-version.mjs "$BUMP")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          npm run build
-          # BRAT reads manifest.json from the release assets, so ship the beta manifest.
-          mkdir -p "$RUNNER_TEMP/$PLUGIN_DIR"
-          cp main.js styles.css "$RUNNER_TEMP/$PLUGIN_DIR/"
-          cp manifest-beta.json "$RUNNER_TEMP/$PLUGIN_DIR/manifest.json"
-      - name: Create beta manifest commit and tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add manifest-beta.json
-          git commit -m "chore: beta pre-release $VERSION"
-          git tag "$VERSION"
-      - name: Rebuild and compare assets from the tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash scripts/build-release-assets.sh "refs/tags/$VERSION" "$RUNNER_TEMP/rebuilt" manifest-beta.json
-          for asset in main.js manifest.json styles.css; do
-            cmp "$RUNNER_TEMP/$PLUGIN_DIR/$asset" "$RUNNER_TEMP/rebuilt/$asset"
-          done
-      - name: Attest build artifacts
-        id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/main.js
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/manifest.json
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/styles.css
-      - name: Verify release asset attestations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/$PLUGIN_DIR"
-          for asset in main.js manifest.json styles.css; do
-            gh attestation verify "$asset" --bundle "$ATTESTATION_BUNDLE" \
-              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prerelease.yml"
-          done
-      - name: Push beta manifest commit and tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          base_commit=$(git rev-parse HEAD^)
-          git push --atomic --no-follow-tags \
-            --force-with-lease="refs/heads/main:$base_commit" \
-            origin HEAD:refs/heads/main "refs/tags/$VERSION"
-      - name: Publish pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          cd "$RUNNER_TEMP/$PLUGIN_DIR"
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes \
-            --title "Beta $VERSION" main.js manifest.json styles.css
+    uses: ./.github/workflows/release-common.yml
+    with:
+      kind: beta
+      phase: ${{ inputs.phase }}
+      bump: ${{ inputs.bump }}
+    secrets: inherit

@@ -3,111 +3,31 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      phase:
+        description: Prepare a version PR or publish the merged version
+        type: choice
+        required: true
+        options: [prepare, publish]
       bump:
-        description: Semantic version increment
+        description: Semantic version increment (prepare only)
         type: choice
         required: true
         default: patch
         options: [patch, minor, major]
 
 permissions:
-  contents: read
-
-# Stable versions share one tag namespace across branches.
-concurrency:
-  group: stable-release
-  cancel-in-progress: false
+  contents: write
+  pull-requests: write
+  actions: read
+  id-token: write
+  attestations: write
 
 jobs:
-  check:
+  release:
     if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-
-  publish:
-    needs: check
-    env:
-      PLUGIN_DIR: github-copilot-vault
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # A placeholder is ignored; the PAT is used only after it is replaced with a real token.
-          token: ${{ secrets.PAT_TOKEN != 'REPLACE_WITH_REAL_FINE_GRAINED_TOKEN' && secrets.PAT_TOKEN || github.token }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '^24.15.0'
-          cache: npm
-      - run: npm ci
-      - name: Bump plugin version and build release assets
-        id: version
-        env:
-          BUMP: ${{ inputs.bump }}
-        run: |
-          set -euo pipefail
-          case "$BUMP" in patch|minor|major) ;; *) exit 1 ;; esac
-          npm version "$BUMP" --no-git-tag-version
-          node scripts/sync-beta-manifest.mjs
-          npm run build
-          mkdir -p "$RUNNER_TEMP/$PLUGIN_DIR"
-          cp main.js manifest.json styles.css "$RUNNER_TEMP/$PLUGIN_DIR/"
-          VERSION=$(node -p 'require("./manifest.json").version')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Create version commit and tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add package.json package-lock.json manifest.json manifest-beta.json versions.json
-          git commit -m "chore: release $VERSION"
-          git tag "$VERSION"
-      - name: Rebuild and compare assets from the tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash scripts/build-release-assets.sh "refs/tags/$VERSION" "$RUNNER_TEMP/rebuilt" manifest.json
-          for asset in main.js manifest.json styles.css; do
-            cmp "$RUNNER_TEMP/$PLUGIN_DIR/$asset" "$RUNNER_TEMP/rebuilt/$asset"
-          done
-      - name: Attest build artifacts
-        id: attest
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/main.js
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/manifest.json
-            ${{ runner.temp }}/${{ env.PLUGIN_DIR }}/styles.css
-      - name: Verify release asset attestations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/$PLUGIN_DIR"
-          for asset in main.js manifest.json styles.css; do
-            gh attestation verify "$asset" --bundle "$ATTESTATION_BUNDLE" \
-              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
-          done
-      - name: Push version commit and tag
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          base_commit=$(git rev-parse HEAD^)
-          # The lease rejects the push if main moved after checkout.
-          git push --atomic --no-follow-tags \
-            --force-with-lease="refs/heads/main:$base_commit" \
-            origin HEAD:refs/heads/main "refs/tags/$VERSION"
-      - name: Publish plugin assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          cd "$RUNNER_TEMP/$PLUGIN_DIR"
-          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$VERSION" main.js manifest.json styles.css
+    uses: ./.github/workflows/release-common.yml
+    with:
+      kind: stable
+      phase: ${{ inputs.phase }}
+      bump: ${{ inputs.bump }}
+    secrets: inherit
