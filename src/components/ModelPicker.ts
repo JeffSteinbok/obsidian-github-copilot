@@ -3,6 +3,26 @@ import { labelFor, shortBadge, type ModelOption } from "../services/models";
 import { COPILOT_ICON } from "../icons";
 import { createIcon, replaceIcon } from "./Icon";
 
+function modelIcon(value: string, option?: ModelOption): string {
+  if (value.startsWith("fusion:")) return "sparkles";
+  if (!value || value === "auto" || option?.group === "auto") return COPILOT_ICON;
+  const model = `${value} ${option?.label ?? ""}`.toLowerCase();
+  const vendor = (option?.vendor ?? "").toLowerCase();
+  const providers: Array<[RegExp, string]> = [
+    [/\bgemini\b/, "gemini"], [/\bclaude\b/, "claude"], [/\bgrok\b/, "xai"],
+    [/\b(?:gpt|openai|o[134])\b/, "openai"], [/\bllama\b/, "meta"],
+    [/\bmistral\b/, "mistral"], [/\bdeepseek\b/, "deepseek"], [/\bqwen\b/, "qwen"],
+    [/\b(?:phi|microsoft)\b/, "microsoft"],
+  ];
+  const match = providers.find(([pattern]) => pattern.test(model)) ??
+    providers.find(([pattern]) => pattern.test(vendor)) ??
+    (/\banthropic\b/.test(vendor) ? [/\banthropic\b/, "claude"] : undefined) ??
+    (/\bgoogle\b/.test(vendor) ? [/\bgoogle\b/, "google"] : undefined) ??
+    (/\bmeta\b/.test(vendor) ? [/\bmeta\b/, "meta"] : undefined) ??
+    (/\bxai\b|\bx\.ai\b/.test(vendor) ? [/\bxai\b/, "xai"] : undefined);
+  return match ? `gcv-provider-${match[1]}` : "cpu";
+}
+
 function groupOptions(options: ModelOption[], filter: string) {
   const q = filter.trim().toLowerCase();
   const visible = q ? options.filter((o) => `${o.label} ${o.vendor ?? ""} ${o.value}`.toLowerCase().includes(q)) : options;
@@ -27,6 +47,7 @@ export class ModelPicker extends Component {
   private readonly label: HTMLSpanElement;
   private options: ModelOption[] = [];
   private value = "";
+  private iconName = COPILOT_ICON;
   private filter = "";
   private popup?: { scope: Component; list: HTMLDivElement };
 
@@ -56,13 +77,18 @@ export class ModelPicker extends Component {
     const isFusion = value.startsWith("fusion:");
     if (isFusion !== this.value.startsWith("fusion:")) {
       this.trigger.toggleClass("gcv-chip--fusion", isFusion);
-      replaceIcon(this.icon, isFusion ? "sparkles" : COPILOT_ICON);
+    }
+    const selected = options.find((option) => option.value === value);
+    const icon = modelIcon(value, selected);
+    if (icon !== this.iconName) {
+      replaceIcon(this.icon, icon);
+      this.iconName = icon;
     }
     this.options = options;
     this.value = value;
     this.trigger.disabled = disabled || options.length === 0;
     this.label.textContent = options.length ? labelFor(value, options) : disabled ? "Loading models…" : emptyLabel;
-    this.trigger.title = options.find((option) => option.value === value)?.description ?? "Choose model";
+    this.trigger.title = [labelFor(value, options), selected?.description].filter(Boolean).join(" — ");
     if (changed && this.popup) this.renderOptions(this.popup.list);
   }
 
@@ -153,10 +179,11 @@ export class ModelPicker extends Component {
       for (const option of items) {
         const button = this.createOption(group, option.value);
         const label = button.createSpan({ cls: "gcv-option__label" });
+        createIcon(label, modelIcon(option.value, option));
         label.createSpan({ cls: "gcv-option__name", text: option.label });
         if (option.badge) label.createSpan({ cls: "gcv-option__badge", text: shortBadge(option.badge), title: option.badge });
         if (option.value === this.value) createIcon(label, "check", "gcv-option__check");
-        if (option.description) button.createSpan({ cls: "gcv-option__desc", text: option.description });
+        if (option.description) button.createSpan({ cls: "gcv-option__desc", text: option.description, title: option.description });
       }
     }
     if (!groups.length) list.createDiv({ cls: "gcv-empty-hint", text: `No models match “${this.filter}”.` });

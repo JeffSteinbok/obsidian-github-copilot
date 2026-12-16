@@ -299,6 +299,11 @@ it("replaces the note chip icon across repeated context toggles", async () => {
   }
 });
 
+it("shows the unaffiliated plugin disclosure", () => {
+  setup();
+  expect(screen.getByText("Unofficial Copilot plugin · Not affiliated with GitHub or Microsoft")).toBeVisible();
+});
+
 it("groups only consecutive successful vault activity in each historical reply", async () => {
   const user = userEvent.setup();
   const { store } = setup();

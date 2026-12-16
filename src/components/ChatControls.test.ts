@@ -185,3 +185,23 @@ it("replaces the model icon while keeping one chevron across Fusion transitions"
     ]);
   }
 });
+
+it("shows provider-specific model icons and keeps the full selected model name available", () => {
+  const options = [
+    { value: "gemini-4-ne", label: "Gemini 4 New Example", group: "model" as const, vendor: "Google" },
+    { value: "claude-sonnet", label: "Claude Sonnet", group: "model" as const, vendor: "Anthropic" },
+    { value: "gpt-6", label: "GPT-6", group: "model" as const, vendor: "OpenAI" },
+    { value: "grok-5", label: "Grok 5", group: "model" as const, vendor: "xAI" },
+    { value: "unknown", label: "Unknown", group: "model" as const, vendor: "Other" },
+  ];
+  const { component } = mount((parent) => new ModelPicker(parent, vi.fn()));
+  for (const [value, icon] of [
+    ["gemini-4-ne", "gemini"], ["claude-sonnet", "claude"], ["gpt-6", "openai"], ["grok-5", "xai"], ["unknown", ""],
+  ]) {
+    component.update(options, value, false);
+    const option = options.find((item) => item.value === value)!;
+    const button = screen.getByRole("button", { name: option.label });
+    expect(button).toHaveAttribute("title", option.label);
+    expect(button.querySelector("svg")).toHaveAttribute("data-icon", icon ? `gcv-provider-${icon}` : "cpu");
+  }
+});

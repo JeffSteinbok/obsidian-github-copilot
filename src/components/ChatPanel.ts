@@ -60,6 +60,7 @@ export class ChatPanel extends Component {
       new Menu().addItem((item) => item.setTitle("Copy diagnostics").setIcon("clipboard-copy")
         .onClick(() => void this.copyDiagnostics())).showAtMouseEvent(event);
     });
+    this.el.createDiv({ cls: "gcv-disclaimer", text: "Unofficial Copilot plugin · Not affiliated with GitHub or Microsoft" });
     this.scroller = this.el.createDiv({ cls: "gcv-messages" });
     this.registerDomEvent(this.scroller, "scroll", () => {
       const el = this.scroller;
@@ -114,9 +115,9 @@ export class ChatPanel extends Component {
     this.noteChip.toggleClass("is-on", this.includeNote);
     this.noteChip.setAttribute("aria-pressed", String(this.includeNote));
     setTooltip(this.noteChip, this.includeNote
-      ? "Current note context is on. Copilot gets the note path, not its contents. Click to turn off."
-      : "Current note context is off. Click to let Copilot know which note is open.",
-    { placement: "top" });
+      ? "Note context on: sends the path, not the contents. Click to turn off."
+      : "Note context off. Click to share the open note's path.",
+    { placement: "top", classes: ["gcv-note-tooltip"] });
   }
 
   private update(state: ChatState, previous?: ChatState): void {

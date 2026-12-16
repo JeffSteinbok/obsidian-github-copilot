@@ -1,4 +1,5 @@
 import { addIcon } from "obsidian";
+import { PROVIDER_ICONS } from "./providerIcons";
 
 export const COPILOT_ICON = "gcv-copilot";
 
@@ -11,4 +12,5 @@ const COPILOT_SVG =
 
 export function registerIcons(): void {
   addIcon(COPILOT_ICON, COPILOT_SVG);
+  for (const [provider, svg] of Object.entries(PROVIDER_ICONS)) addIcon(`gcv-provider-${provider}`, svg);
 }
