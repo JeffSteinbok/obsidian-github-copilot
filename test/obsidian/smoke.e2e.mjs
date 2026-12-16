@@ -22,6 +22,15 @@ describe("BRAT release install", () => {
 
   it("opens settings and reads a vault note through the SDK", async () => {
     const main = await browser.getWindowHandle();
+    // WebDriver cannot inspect macOS native menus.
+    await browser.executeObsidian(({ obsidian }) => {
+      const original = obsidian.Menu.prototype.showAtMouseEvent;
+      obsidian.Menu.prototype.showAtMouseEvent = function (event) {
+        obsidian.Menu.prototype.showAtMouseEvent = original;
+        this.setUseNativeMenu(false);
+        return original.call(this, event);
+      };
+    });
     await $('.gcv-header [aria-label="More options"]').click();
     await $('//*[contains(concat(" ", normalize-space(@class), " "), " menu-item-title ") and normalize-space(.)="Settings"]').click();
     // Settings can open in a separate window.
