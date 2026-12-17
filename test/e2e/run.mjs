@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { endpoint } from "./endpoint.mjs";
 import { loadPlugin, configureBridge } from "./plugin.mjs";
@@ -135,14 +135,16 @@ async function exercise(home, model, agentMode) {
 
 for (const agentMode of [false, true]) {
   const home = fs.mkdtempSync(join(tmpdir(), "gcv-e2e-"));
-  // The bridge also uses os.homedir() for the SDK host working directory.
+  // The bridge uses os.homedir() for its working directory (USERPROFILE on Windows).
   process.env.HOME = home;
+  process.env.USERPROFILE = home;
   process.env.COPILOT_HOME = join(home, ".copilot");
   const model = await endpoint();
   try {
+    assert.equal(homedir(), home, "The SDK host must start in the isolated home");
     await exercise(home, model, agentMode);
   } finally {
     model.close();
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }
