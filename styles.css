@@ -6,7 +6,7 @@
 }
 
 /* Obsidian's status bar floats over the bottom of the sidebar; keep the composer clear of it. */
-body:has(.status-bar) .workspace-leaf-content .view-content.gcv-root {
+.workspace-leaf-content .view-content.gcv-root.gcv-under-status-bar {
   padding-bottom: 36px;
 }
 

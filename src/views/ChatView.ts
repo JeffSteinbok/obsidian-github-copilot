@@ -27,8 +27,27 @@ export class ChatView extends ItemView {
     const container = this.containerEl.children[1] as HTMLElement;
     container.empty();
     container.addClass("gcv-root");
+    const update = () => this.updateStatusBarClearance(container);
+    this.registerEvent(this.app.workspace.on("layout-change", update));
+    this.registerEvent(this.app.workspace.on("resize", update));
+    this.registerDomEvent(window, "resize", update);
+    update();
     this.panel = this.addChild(new ChatPanel(container, this.ctx));
     void this.ctx.service.connect();
+  }
+
+  /** The status bar floats over the bottom-right of the window; only reserve space when this pane sits under it. */
+  private updateStatusBarClearance(container: HTMLElement): void {
+    const bar = container.ownerDocument.querySelector(".status-bar");
+    let overlaps = false;
+    if (bar) {
+      const a = bar.getBoundingClientRect();
+      const b = container.getBoundingClientRect();
+      overlaps =
+        a.width > 0 && a.height > 0 &&
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    }
+    container.toggleClass("gcv-under-status-bar", overlaps);
   }
 
   async onClose(): Promise<void> {
