@@ -12,8 +12,6 @@
 A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the official
 [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and your local Copilot CLI.
 
-**Tested on macOS only so far.**
-
 ![GitHub Copilot Vault Agent chat pane in Obsidian](docs/images/copilot-pane.png)
 
 ## Features
@@ -33,7 +31,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 - The plugin does not provide an OAuth sign-in flow for regular MCP servers, including in Agent mode. Whether an existing CLI sign-in works in Agent mode has not been verified. See [#47](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/47).
 - The plugin reads Copilot CLI configuration, not VS Code's MCP configuration.
-- Obsidian Mobile is not supported. The plugin has only been tested on macOS so far.
+- Obsidian Mobile is not supported.
 
 ## Requirements
 

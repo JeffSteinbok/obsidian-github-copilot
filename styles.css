@@ -5,6 +5,11 @@
   overflow: hidden;
 }
 
+/* Obsidian's status bar floats over the bottom of the sidebar; keep the composer clear of it. */
+body:has(.status-bar) .workspace-leaf-content .view-content.gcv-root {
+  padding-bottom: 36px;
+}
+
 .gcv-panel,
 .gcv-popover {
   --gcv-radius: 10px;
