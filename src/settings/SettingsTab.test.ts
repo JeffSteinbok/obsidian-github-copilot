@@ -25,6 +25,7 @@ function setup() {
       newChat: vi.fn().mockResolvedValue(undefined),
       setModel: vi.fn().mockResolvedValue(undefined),
       markSessionStale: vi.fn(),
+      mcpSignInServers: vi.fn(),
       connectorDiagnostics: vi.fn().mockResolvedValue({
         authType: "user", discovery: "enabled", accountCount: 2, matchingAccounts: 1,
         catalog: "checked", connectedCount: 4, session: "disabled", sessionStatus: "checked",
@@ -119,11 +120,65 @@ it("shows a read-only connector snapshot in connection status", async () => {
   expect(control.setButtonText).toHaveBeenCalledWith("Check MCP and connectors");
   await control.onClick.mock.lastCall?.[0]();
   expect(plugin.service.connectorDiagnostics).toHaveBeenCalledOnce();
-  expect(setting.descEl.createDiv).toHaveBeenLastCalledWith(expect.objectContaining({
+  expect(setting.descEl.createDiv).toHaveBeenCalledWith(expect.objectContaining({
     text: "Discovery: enabled · Authentication: user\nAccounts: 1 matching of 2 eligible · Services: 4 connected\n" +
       "Chat: disabled · MCP tools: allowed\nChat account: not selected · Cloud servers: 0\n" +
-      "Configured MCP servers: connected: 1, needs-auth: 1\nMCP sign-in is not yet supported in the plugin.",
+      "Configured MCP servers: connected: 1, needs-auth: 1",
   }));
+});
+
+it("requires explicit consent and keeps the selected server and authorization origin out of copies", async () => {
+  const { plugin, control, render, setting, writeText } = setup();
+  const open = vi.fn();
+  const start = vi.fn().mockResolvedValue({ origin: "https://example.invalid", open });
+  plugin.service.mcpSignInServers.mockResolvedValue([{ name: "Docs", start }]);
+  render("Connection status");
+  await control.onClick.mock.lastCall?.[0]();
+  expect(plugin.service.mcpSignInServers).not.toHaveBeenCalled();
+  const click = (label: string) => {
+    const button = Array.from(setting.descEl.querySelectorAll("button")).find(el => el.textContent === label);
+    expect(button).toBeDefined();
+    button!.click();
+  };
+  click("Sign in to MCP");
+  await vi.waitFor(() => expect(setting.descEl).toHaveTextContent("Sign in to Docs"));
+  expect(start).not.toHaveBeenCalled();
+  click("Sign in to Docs");
+  await vi.waitFor(() => expect(setting.descEl).toHaveTextContent("https://example.invalid"));
+  expect(open).not.toHaveBeenCalled();
+  await control.onClick.mock.calls.at(-2)?.[0]();
+  expect(writeText.mock.calls[0][0]).not.toMatch(/Docs|example|test-user/);
+  click("Open in browser");
+  expect(open).toHaveBeenCalledWith(window);
+  click("Cancel sign-in and reconnect");
+  expect(plugin.service.reconnect).toHaveBeenCalledOnce();
+});
+
+it("suppresses sign-in under policy and ignores obsolete attempts", async () => {
+  const { plugin, control, render, setting, tab } = setup();
+  const result = await plugin.service.connectorDiagnostics();
+  plugin.service.connectorDiagnostics.mockResolvedValueOnce({ ...result, mcpPolicyBlocked: true });
+  render("Connection status");
+  await control.onClick.mock.lastCall?.[0]();
+  expect(setting.descEl).toHaveTextContent("policy blocks third-party MCP");
+  expect(setting.descEl.querySelector("button")).toBeNull();
+  await control.onClick.mock.lastCall?.[0]();
+  tab.hide();
+  setting.descEl.querySelector("button")!.click();
+  expect(plugin.service.mcpSignInServers).not.toHaveBeenCalled();
+});
+
+it.each(["cached", "error", "empty"])("handles %s sign-in results without disclosing details", async (mode) => {
+  const { plugin, control, render, setting } = setup();
+  const start = mode === "cached" ? vi.fn().mockResolvedValue(null) : vi.fn().mockRejectedValue(Error("private"));
+  plugin.service.mcpSignInServers.mockResolvedValue(mode === "empty" ? [] : [{ name: "Docs", start }]);
+  render("Connection status");
+  await control.onClick.mock.lastCall?.[0]();
+  setting.descEl.querySelector("button")!.click();
+  await Promise.resolve();
+  setting.descEl.querySelector("button")?.click();
+  await vi.waitFor(() => expect(setting.descEl).toHaveTextContent(/No browser needed|Could not start|No eligible/));
+  expect(setting.descEl).not.toHaveTextContent("private");
 });
 
 it("shows a safe failure when connector diagnostics fail", async () => {
@@ -135,7 +190,7 @@ it("shows a safe failure when connector diagnostics fail", async () => {
   expect(setting.descEl.createDiv).not.toHaveBeenLastCalledWith(expect.objectContaining({ text: expect.stringContaining("secret") }));
 });
 
-it("copies the displayed connection status and snapshot, reporting clipboard failures", async () => {
+it("copies connection status without the login and snapshot, reporting clipboard failures", async () => {
   const { control, render, writeText } = setup();
   render("Connection status");
   expect(control.setTooltip).not.toHaveBeenCalledWith("Copy connection status");
@@ -144,10 +199,10 @@ it("copies the displayed connection status and snapshot, reporting clipboard fai
   const copy = control.onClick.mock.calls.at(-2)?.[0];
   await copy();
   expect(writeText).toHaveBeenCalledWith(
-    "Connected · Copilot CLI 1.2.3 · signed in as test-user\n" +
+    "Connected · Copilot CLI 1.2.3\n" +
     "Discovery: enabled · Authentication: user\nAccounts: 1 matching of 2 eligible · Services: 4 connected\n" +
     "Chat: disabled · MCP tools: allowed\nChat account: not selected · Cloud servers: 0\n" +
-    "Configured MCP servers: connected: 1, needs-auth: 1\nMCP sign-in is not yet supported in the plugin.",
+    "Configured MCP servers: connected: 1, needs-auth: 1",
   );
   expect(Notice).toHaveBeenCalledWith("Copied connection status");
   writeText.mockRejectedValueOnce(new Error("unavailable"));

@@ -31,7 +31,7 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 ## Known limitations
 
-- The plugin does not provide an OAuth sign-in flow for regular MCP servers, including in Agent mode. Whether an existing CLI sign-in works in Agent mode has not been verified. See [#47](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/47).
+- MCP sign-in is available in Vault mode for eligible servers in your user configuration. Agent mode manages authentication separately.
 - The plugin reads Copilot CLI configuration, not VS Code's MCP configuration.
 - Obsidian Mobile is not supported. The plugin has only been tested on macOS so far.
 
@@ -77,9 +77,20 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance
 
 ## Troubleshooting
 
-### Diagnostic logs
+### MCP and cloud connector status
 
-For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names; a server without a live observation may show `not_configured`. The copy button includes the displayed sign-in name; review it before sharing. The plugin reads Copilot CLI configuration, not VS Code's MCP configuration. MCP servers requiring OAuth sign-in cannot currently be signed in through the plugin.
+For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names. A server without a live observation may show `unobserved`. Pending and unobserved servers may still connect. If the CLI reports an organization policy block, contact your administrator. Copy connection status omits the displayed sign-in name.
+
+### Sign in to an MCP server
+
+1. In Vault mode enable **Use my Copilot configuration**. Send a message and wait for the response to finish.
+2. Select **Check MCP and connectors** in Settings. If a server reports `needs-auth`, choose **Sign in to MCP** to list eligible servers. Only enabled, user-configured servers reported by the active chat are eligible. The CLI must confirm that policy allows third-party MCP.
+3. Choose a server you trust. This starts OAuth discovery and may register a client with the provider. Verify the displayed HTTPS origin before choosing **Open in browser**. Complete sign-in, then check MCP and connectors again to verify the server is connected.
+4. To stop an attempt, select **Cancel sign-in and reconnect** or reconnect Copilot from Settings. This stops the CLI, including any active turn and pending sign-ins. Closing the browser alone may leave the CLI waiting until its timeout.
+
+The Copilot CLI handles PKCE, the local loopback callback and token exchange. Vault mode requests in-memory token storage for the session. Reconnecting may require signing in again. The plugin does not save credentials or include the authorization URL in diagnostics. This flow requires a CLI with MCP OAuth support and an HTTPS authorization endpoint. It excludes workspace, plugin and managed servers.
+
+### Diagnostic logs
 
 1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
 2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. Enabled levels can also report errors in Obsidian's developer console. **Off** disables logging.
@@ -151,7 +162,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 #### Clipboard access
 
-- The Copy button writes an assistant response to the clipboard. Copy diagnostics on an error writes the version and error fields listed above. The sidebar menu's Copy diagnostics writes only the plugin version, the build commit when the build includes one, and the Obsidian version. It never includes paths, vault names, notes, chat, or credentials. Copy connection status writes the displayed connection status and MCP snapshot, including the sign-in name. The plugin does not read the clipboard.
+- The Copy button writes an assistant response to the clipboard. Copy diagnostics on an error writes the version and error fields listed above. The sidebar menu's Copy diagnostics writes only the plugin version, the build commit when the build includes one, and the Obsidian version. It never includes paths, vault names, notes, chat, or credentials. Copy connection status writes connection versions and the MCP snapshot without the sign-in name, server names or sign-in links. The plugin does not read the clipboard.
 
 #### Electron access
 

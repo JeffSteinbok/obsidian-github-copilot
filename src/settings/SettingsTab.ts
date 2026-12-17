@@ -1,5 +1,6 @@
 import { Notice, PluginSettingTab, setIcon, type App, type Setting, type SettingDefinitionItem } from "obsidian";
 import type GitHubCopilotVaultPlugin from "../main";
+import { renderMcpSignIn } from "./McpSignIn";
 import { errorActions } from "../components/ErrorCallout";
 import { createIcon } from "../components/Icon";
 import { GITHUB_ICON } from "../icons";
@@ -38,7 +39,7 @@ export function connectorDiagnosticsText(result: ConnectorDiagnostics): string {
     `Chat: ${result.session}${result.sessionMcpToolsAllowed === undefined ? "" : ` · MCP tools: ${result.sessionMcpToolsAllowed ? "allowed" : "not allowed"}`}`,
     result.sessionStatus === "checked" ? `Chat account: ${result.sessionAccount} · Cloud servers: ${servers}` : `Chat status: ${result.sessionStatus}`,
     `Configured MCP servers: ${mcp}`,
-    ...(result.mcpServerStates?.["needs-auth"] ? ["MCP sign-in is not yet supported in the plugin."] : []),
+    ...(result.mcpPolicyBlocked ? ["Your organization’s policy blocks third-party MCP servers."] : []),
   ].join("\n");
 }
 
@@ -244,11 +245,17 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const generation = ++this.statusGeneration;
     let diagnostic = "";
     let checking = false;
+    let offerSignIn = false;
     let copyReady = false;
     let checkSequence = 0;
     const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
       setting.setDesc(statusText(state));
       if (diagnostic) setting.descEl.createDiv({ cls: "gcv-connector-status", text: diagnostic });
+      if (offerSignIn) {
+        const sequence = checkSequence;
+        renderMcpSignIn(setting.descEl.createDiv(), this.plugin.service,
+          () => generation === this.statusGeneration && sequence === checkSequence);
+      }
       setting.controlEl.empty();
       const stateIcons = { ready: "check-circle-2", error: "alert-triangle", starting: "loader", idle: "info" };
       const icon = setting.controlEl.createSpan({ cls: state.connection === "starting" ? "gcv-spin" : undefined });
@@ -259,7 +266,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           try {
             const ownerWindow = setting.settingEl.ownerDocument.defaultView;
             if (!ownerWindow) throw new Error("Clipboard window unavailable");
-            await ownerWindow.navigator.clipboard.writeText(`${statusText(this.plugin.store.getState())}\n${diagnostic}`);
+            await ownerWindow.navigator.clipboard.writeText(`${statusText({ ...this.plugin.store.getState(), login: undefined })}\n${diagnostic}`);
             new Notice("Copied connection status");
           } catch {
             new Notice("Could not copy connection status. Select the text and copy it manually.");
@@ -268,6 +275,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
         setting.addButton((button) => button.setButtonText("Check MCP and connectors").onClick(async () => {
           if (checking) return;
           checking = true;
+          offerSignIn = false;
           copyReady = false;
           const sequence = ++checkSequence;
           diagnostic = "Checking MCP and connectors…";
@@ -277,6 +285,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
             diagnostic = connectorDiagnosticsText(result);
             copyReady = true;
+            offerSignIn = !!result.sessionMcpToolsAllowed && !result.mcpPolicyBlocked && !!result.mcpServerStates?.["needs-auth"];
           } catch {
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
             diagnostic = "MCP and connector check failed. Reconnect and try again.";
@@ -293,6 +302,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     this.unsubscribeStatus = this.plugin.store.subscribe((state, previous) => {
       if (state.connection !== previous.connection) {
         diagnostic = "";
+        offerSignIn = false;
         checking = false;
         copyReady = false;
         checkSequence++;
