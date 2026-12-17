@@ -169,9 +169,23 @@ async function exercise(home, model, agentMode) {
       await service.reconnect();
       assert.throws(() => pending.open({ open() { assert.fail("Opened a cancelled sign-in"); } }), /unavailable/);
     }
-    console.log(`CLI ${state.cliVersion} passed ${agentMode ? "ACP" : "Vault"} mode.`);
   } finally {
+    console.log(`Stopping the ${agentMode ? "ACP" : "Vault"} session.`);
     await service.dispose();
+  }
+}
+
+// Recursive rm applies maxRetries at every depth. A single locked file can
+// multiply those waits up the directory tree, so retry only the whole removal.
+async function removeHome(home) {
+  for (let retries = 0; ; retries++) {
+    try {
+      await fs.promises.rm(home, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (retries >= 10 || !["EPERM", "EBUSY", "ENOTEMPTY", "EMFILE", "ENFILE"].includes(error.code)) throw error;
+      await delay(100 * (retries + 1));
+    }
   }
 }
 
@@ -181,14 +195,19 @@ for (const agentMode of [false, true]) {
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   process.env.COPILOT_HOME = join(home, ".copilot");
-  const model = await endpoint();
+  const mode = agentMode ? "ACP" : "Vault";
+  const model = await endpoint({ oauth: !agentMode });
   try {
     assert.equal(homedir(), home, "The SDK host must start in the isolated home");
     await exercise(home, model, agentMode);
+    if (agentMode) assert.equal(model.registrations, 0, "ACP attempted interactive OAuth");
   } finally {
-    model.close();
-    // Windows can briefly retain CLI file handles. Async rm retries EPERM
-    // with backoff and still rejects if the isolated home cannot be removed.
-    await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 10 });
+    try {
+      await model.close();
+    } finally {
+      console.log(`Removing the isolated ${mode} home.`);
+      await removeHome(home);
+    }
   }
+  console.log(`CLI ${copilotCliVersion} passed ${mode} mode.`);
 }

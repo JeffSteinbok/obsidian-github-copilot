@@ -4,10 +4,17 @@ import { once } from "node:events";
 
 // One scripted call per turn. Subsequent requests finish the turn, including
 // retries after a denied operation. Ignore auxiliary requests without tools.
-export async function endpoint() {
+export async function endpoint({ oauth }) {
   const fixture = { challenges: 0, registrations: 0, turn: undefined };
   const bearer = randomUUID();
   const server = createServer(async (req, res) => {
+    if (req.url === "/register") fixture.registrations++;
+    // ACP responds to OAuth discovery by launching the system browser. Keep
+    // its MCP challenge but expose the simulated provider only in Vault mode.
+    if (!oauth && req.url !== "/mcp" && req.url !== "/v1/chat/completions") {
+      res.writeHead(404);
+      return res.end();
+    }
     if (req.url.startsWith("/.well-known/oauth-protected-resource")) {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ resource: fixture.url + "/mcp", authorization_servers: [fixture.url] }));
@@ -22,7 +29,6 @@ export async function endpoint() {
       }));
     }
     if (req.url === "/register") {
-      fixture.registrations++;
       res.writeHead(201, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ client_id: "fixture" }));
     }
@@ -88,9 +94,11 @@ export async function endpoint() {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   fixture.url = `http://127.0.0.1:${server.address().port}`;
-  fixture.close = () => {
+  fixture.close = async () => {
+    const closed = once(server, "close");
     server.close();
     server.closeAllConnections();
+    await closed;
   };
   return fixture;
 }
