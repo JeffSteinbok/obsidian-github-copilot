@@ -187,6 +187,8 @@ for (const agentMode of [false, true]) {
     await exercise(home, model, agentMode);
   } finally {
     model.close();
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    // Windows can briefly retain CLI file handles. Async rm retries EPERM
+    // with backoff and still rejects if the isolated home cannot be removed.
+    await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 10 });
   }
 }
