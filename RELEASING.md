@@ -9,13 +9,14 @@ opens a version-bump PR; it never pushes to `main`.
 The workflow opens the PR with `GITHUB_TOKEN`, which requires the repository
 setting **Allow GitHub Actions to create and approve pull requests**. Because
 `GITHUB_TOKEN` pull requests do not start `pull_request` workflows, the workflow
-also dispatches CI and the smoke and end-to-end tests on the release branch so
-their checks report on the PR's head commit. If PR creation fails, open the PR
+also dispatches CI on the release branch so its checks report on the PR's head
+commit. CI's `gate` job is the only required check. For a version-only diff it
+validates the version files and skips the full test jobs; any other change must
+pass all of them. If PR creation fails, open the PR
 from the already-created version branch with an authorized account; do not
 rerun **prepare** or push the branch to `main`.
 
-Wait for every PR-head check to finish and pass, including the non-required
-macOS smoke test, then merge normally without bypassing protection. Verify all
+Wait for the `gate` check to pass, then merge normally without bypassing protection. Verify all
 checks on the resulting `main` commit pass. Finally run the same workflow on
 `main` with phase **publish**. It verifies the merged version PR and main checks,
 then tags that exact main commit and publishes the three plugin files.
