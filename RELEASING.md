@@ -6,11 +6,13 @@ For a beta, use **Pre-release (BRAT beta)** with **prepare** and the desired
 beta increment. The workflow creates a fresh `release/<version>` branch and
 opens a version-bump PR; it never pushes to `main`.
 
-The workflow uses `PAT_TOKEN`, when configured, to open the PR so its checks
-start normally. Otherwise it uses `GITHUB_TOKEN`, which requires the repository
-setting that permits Actions to create pull requests. If PR creation fails, open
-the PR from the already-created version branch with an authorized account; do
-not rerun **prepare** or push the branch to `main`.
+The workflow opens the PR with `GITHUB_TOKEN`, which requires the repository
+setting **Allow GitHub Actions to create and approve pull requests**. Because
+`GITHUB_TOKEN` pull requests do not start `pull_request` workflows, the workflow
+also dispatches CI and the smoke and end-to-end tests on the release branch so
+their checks report on the PR's head commit. If PR creation fails, open the PR
+from the already-created version branch with an authorized account; do not
+rerun **prepare** or push the branch to `main`.
 
 Wait for every PR-head check to finish and pass, including the non-required
 macOS smoke test, then merge normally without bypassing protection. Verify all

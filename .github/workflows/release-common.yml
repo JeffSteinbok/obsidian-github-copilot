@@ -27,6 +27,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -64,7 +65,7 @@ jobs:
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
       - name: Open version PR
         env:
-          GH_TOKEN: ${{ secrets.PAT_TOKEN != 'REPLACE_WITH_REAL_FINE_GRAINED_TOKEN' && secrets.PAT_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           BRANCH: ${{ steps.version.outputs.branch }}
         run: |
@@ -75,6 +76,12 @@ jobs:
             echo "::error::Could not open the version PR. Open a PR from $BRANCH to main with an authorized account; do not rerun prepare."
             exit 1
           fi
+          # Pull requests opened with GITHUB_TOKEN do not start pull_request workflows,
+          # but workflow_dispatch is allowed. Run the required checks on the branch head
+          # so they report against the PR's commit.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run obsidian-e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run e2e.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
 
   publish:
     if: inputs.phase == 'publish'
