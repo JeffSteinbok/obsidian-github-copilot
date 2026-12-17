@@ -1,11 +1,53 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 
 // One scripted call per turn. Subsequent requests finish the turn, including
 // retries after a denied operation. Ignore auxiliary requests without tools.
 export async function endpoint() {
-  const fixture = { challenges: 0, turn: undefined };
+  const fixture = { challenges: 0, registrations: 0, turn: undefined };
+  const bearer = randomUUID();
   const server = createServer(async (req, res) => {
+    if (req.url.startsWith("/.well-known/oauth-protected-resource")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ resource: fixture.url + "/mcp", authorization_servers: [fixture.url] }));
+    }
+    if (req.url.startsWith("/.well-known/oauth-authorization-server")) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({
+        issuer: fixture.url, authorization_endpoint: "https://example.invalid/authorize",
+        token_endpoint: fixture.url + "/token", registration_endpoint: fixture.url + "/register",
+        grant_types_supported: ["authorization_code"], token_endpoint_auth_methods_supported: ["none"],
+        response_types_supported: ["code"], code_challenge_methods_supported: ["S256"],
+      }));
+    }
+    if (req.url === "/register") {
+      fixture.registrations++;
+      res.writeHead(201, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ client_id: "fixture" }));
+    }
+    if (req.url === "/token") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ access_token: bearer, token_type: "Bearer", expires_in: 3600 }));
+    }
+    if (req.url === "/mcp" && req.headers.authorization === "Bearer " + bearer) {
+      if (req.method !== "POST") {
+        res.writeHead(405);
+        return res.end();
+      }
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const { id, method, params } = JSON.parse(body);
+      if (id == null) {
+        res.writeHead(202);
+        return res.end();
+      }
+      const result = method === "initialize"
+        ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "locked", version: "1" } }
+        : { tools: [] };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    }
     if (req.url === "/mcp") {
       fixture.challenges++;
       res.writeHead(401, { "WWW-Authenticate": 'Bearer realm="fixture"' });

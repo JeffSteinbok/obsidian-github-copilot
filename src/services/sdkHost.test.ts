@@ -54,6 +54,7 @@ exports.CopilotClient = class {
     if (!config.enableConfigDiscovery && JSON.stringify(config.mcp?.disabledServers) !== JSON.stringify(["private-server"])) throw Error("user MCP servers not disabled");
     if (config.enableConfigDiscovery && JSON.stringify(config.mcp?.disabledServers) !== "[]") throw Error("enabled user MCP servers were disabled");
     if (this.fixture.startsWith("connector-") && config.enableConfigDiscovery && config.experiments?.flags?.MANAGED_MCP_SERVERS !== true) throw Error("missing session feature flag");
+    if (config.mcp.oauthTokenStorage !== "in-memory" || config.mcp.onAuthRequest) throw Error("Unexpected auth policy");
     let stage = 0;
     const mcp3pEnabled = this.fixture !== "connector-policy";
     const runtimeServers = this.fixture === "connector-no-projection" ? [] : [
@@ -61,13 +62,23 @@ exports.CopilotClient = class {
     ];
     return {
       sessionId: id,
-      rpc: { mcp: { listConfigured: async () => {
+      rpc: { metadata: { snapshot: async () => {
+        if (this.fixture === "no-policy") throw Error("private metadata");
+        return { mcp3pEnabled };
+      } }, mcp: { oauth: { login: async ({ serverName }) => {
+        if (serverName !== "private-server") throw Error("unexpected");
+        if (this.fixture === "invalid-login") return { authorizationUrl: "file:///private" };
+        if (this.fixture === "login-error") throw Error("private details");
+        return {};
+      } }, listConfigured: async () => {
         if (this.fixture.startsWith("connector-")) return { servers: [] };
         if (this.fixture === "mcp-status-error") throw Error("private diagnostic error");
         return { servers: [
-          { name: "private-server", enabled: true, live: { status: "needs-auth", error: "private details" } },
+          { name: "private-server", source: "user", enabled: true, live: { status: "needs-auth", error: "private details" } },
           { name: "other-private-server", enabled: false },
           { name: "third-private-server", enabled: true },
+          { name: "pending", enabled: true, live: { status: "pending" } },
+          { name: "unknown", enabled: true, live: { status: "private" } },
         ] };
       } }, connectors: {
         getCapabilities: async () => {
@@ -232,8 +243,28 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
       authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
       catalog: "checked", connectedCount: 1, session: "disabled", sessionStatus: "checked",
       sessionMcpToolsAllowed: false, sessionAccount: "not selected", runtimeServers: 0,
-      mcpStatus: "checked", mcpServerStates: { "needs-auth": 1, disabled: 1, unobserved: 1 },
+      mcpStatus: "checked", mcpServerStates: { "needs-auth": 1, disabled: 1, pending: 1, unobserved: 2 },
     });
+  });
+
+  it("requires active discovery and a fresh observation before interactive login", async () => {
+    await host.call("connect", { cliPath: "fixture" });
+    const off = await host.call("open", {}, []);
+    await expect(host.call("mcpSignInServers", off)).rejects.toThrow("MCP sign-in unavailable.");
+    await host.call("close", off);
+    const id = await host.call("open", { enableConfigDiscovery: true }, []);
+    expect(await host.call("mcpSignInServers", id)).toEqual(["private-server"]);
+    await expect(host.call("mcpLogin", id, "other-private-server")).rejects.toThrow("MCP sign-in unavailable.");
+    expect(await host.call("mcpLogin", id, "private-server")).toBeNull();
+    await host.call("close", id);
+    await expect(host.call("mcpLogin", id, "private-server")).rejects.toThrow("MCP sign-in unavailable.");
+  });
+
+  it.each(["no-policy", "invalid-login", "login-error"])("sanitizes sign-in errors for %s", async (cliPath) => {
+    await host.call("connect", { cliPath });
+    const id = await host.call("open", { enableConfigDiscovery: true }, []);
+    await expect(host.call("mcpLogin", id, "private-server")).rejects.toThrow(/^MCP sign-in unavailable\.$/);
+    expect(await host.call("connectorDiagnostics", id)).toMatchObject({ mcpStatus: "checked" });
   });
 
   it("reports MCP diagnostic failures without exposing errors or starting servers", async () => {

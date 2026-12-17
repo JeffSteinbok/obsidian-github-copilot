@@ -174,6 +174,37 @@ it("reports connector diagnostics for the active chat without logging identifier
   await service.dispose();
 });
 
+it("restricts sign-in to the current idle Vault chat and never logs the browser URL", async () => {
+  const { service, settings, log } = make();
+  await expect(service.mcpSignInServers()).rejects.toThrow("Open a Vault chat first");
+  settings.loadUserConfig = true;
+  await service.connect();
+  await service.send("Hello");
+  await expect(service.mcpSignInServers()).rejects.toThrow("unavailable");
+  bridge.callbacks!.event("session-1", { type: "session.idle" });
+  const open = vi.fn();
+  const owner = { open } as unknown as Window;
+  bridge.call.mockResolvedValueOnce(["Docs"]);
+  const [server] = await service.mcpSignInServers();
+  bridge.call.mockResolvedValueOnce(null);
+  expect(await server.start()).toBeNull();
+  bridge.call.mockResolvedValueOnce("https://example.invalid/private");
+  const login = await server.start();
+  expect(bridge.call).toHaveBeenCalledWith("mcpLogin", "session-1", "Docs");
+  expect(login?.origin).toEqual("https://example.invalid");
+  expect(open).not.toHaveBeenCalled();
+  login?.open(owner);
+  expect(open).toHaveBeenCalledWith("https://example.invalid/private", "_blank", "noopener,noreferrer");
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/private|Docs/);
+  settings.loadUserConfig = false;
+  await expect(server.start()).rejects.toThrow("unavailable");
+  settings.loadUserConfig = true;
+  await service.newChat();
+  expect(() => login?.open(owner)).toThrow("unavailable");
+  expect(open).toHaveBeenCalledOnce();
+  await service.dispose();
+});
+
 it("uses ACP model updates only when Agent mode is active", async () => {
   const { service, store, settings } = make();
   await service.connect();

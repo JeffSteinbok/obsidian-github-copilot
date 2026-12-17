@@ -133,6 +133,7 @@ function serve() {
   connection.onRequest(async (method, params) => {
     log(method);
     if (method === "mcp.config.list") return { servers: {} };
+    if (method === "session.metadata.snapshot") return { mcp3pEnabled: mode !== "connector-policy" };
     if (method === "session.mcp.listConfigured") return { servers: [] };
     if (replayResponse) {
       const response = replayResponse(method);
