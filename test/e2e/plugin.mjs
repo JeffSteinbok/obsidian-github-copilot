@@ -74,6 +74,9 @@ export function loadPlugin(vault) {
 export function configureBridge(service, home, baseUrl, agentMode) {
   service.deps.env = {
     HOME: home, COPILOT_HOME: path.join(home, ".copilot"), PATH: process.env.PATH,
+    ...(process.platform === "win32" && {
+      USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TEMP: home, TMP: home,
+    }),
     ...(agentMode && {
       COPILOT_PROVIDER_BASE_URL: baseUrl, COPILOT_MODEL: "gpt-4o", COPILOT_PROVIDER_TYPE: "openai",
     }),
