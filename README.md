@@ -8,6 +8,8 @@
 
 Chat with GitHub Copilot in [Obsidian](https://obsidian.md) using the [Copilot SDK](https://github.com/github/copilot-sdk) and your local Copilot CLI. **Beta software:** even stable releases may contain bugs.
 
+📖 [Getting started](https://github.com/JeffSteinbok/obsidian-github-copilot#start-a-chat) · [Troubleshooting](https://github.com/JeffSteinbok/obsidian-github-copilot/blob/main/docs/troubleshooting.md) · [Privacy](https://github.com/JeffSteinbok/obsidian-github-copilot#privacy) · [Development](https://github.com/JeffSteinbok/obsidian-github-copilot/blob/main/CONTRIBUTING.md)
+
 <img src="docs/images/copilot-pane.png" alt="GitHub Copilot Vault Agent chat pane in Obsidian" width="50%">
 
 ## Requirements
