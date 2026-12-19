@@ -53,7 +53,9 @@ npm install --prefix "$prefix" --no-save "@github/copilot@$version"
 node test/obsidian/run.mjs "$prefix/node_modules/@github/copilot/npm-loader.js"
 ```
 
-CI runs both sets of tests on macOS and Linux with the pinned and minimum supported Obsidian versions. The harness caches Obsidian in `~/.cache/obsidian-smoke` and stages the beta release files in a throwaway home with a synthetic vault. The real CLI test checks that the CLI is signed out before bypassing the plugin's sign-in check in the test instance. A local model requests a note through Vault chat and returns its contents as Markdown for the UI to render. No Copilot account is needed.
+CI runs both sets of tests on macOS and Linux with the pinned and minimum supported Obsidian versions. The harness caches Obsidian in `~/.cache/obsidian-smoke` and stages the beta release files in a throwaway home with a synthetic vault. The signed-out tests disable the CLI's keyring and give it a private `PATH` containing only a failing `gh` stub so it cannot consult the host's GitHub CLI login.
+
+The real CLI test checks that the CLI is signed out before bypassing the plugin's sign-in check in the test instance. A local model requests a note through Vault chat and returns its contents as Markdown for the UI to render. No Copilot account is needed.
 
 ## Pull requests
 

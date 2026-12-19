@@ -1,14 +1,12 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
+const { signedOutEnvironment } = require("../fixtures/signed-out.cjs");
 
 // Decorate only this instance's bridge. The bundled SDK host still talks to
 // the real CLI. Bypass the renderer's sign-in gate only after proving that
 // the isolated CLI is signed out. No production setting enables this.
 function configureBridge(service, home, baseUrl, agentMode) {
   service.deps.env = {
-    HOME: home, COPILOT_HOME: path.join(home, ".copilot"), PATH: process.env.PATH,
-    COPILOT_DISABLE_KEYTAR: "1", GH_CONFIG_DIR: path.join(home, ".config", "gh"),
-    COPILOT_TELEMETRY_DISABLED: "true",
+    HOME: home,
     ...(process.platform === "win32" && {
       USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TEMP: home, TMP: home,
     }),
@@ -18,8 +16,10 @@ function configureBridge(service, home, baseUrl, agentMode) {
   };
   const opens = [];
   const create = service.deps.createBridge;
-  service.deps.createBridge = (...args) => {
-    const bridge = create(...args);
+  service.deps.createBridge = (nodePath, env, ...args) => {
+    // buildChildEnvironment prepends Node's directory (which may also hold gh)
+    // and appends system paths. Isolate and check PATH at the spawn boundary.
+    const bridge = create(nodePath, signedOutEnvironment(home, env), ...args);
     const call = bridge.call.bind(bridge);
     bridge.call = async (method, ...params) => {
       if (method === "open" && !agentMode) {
