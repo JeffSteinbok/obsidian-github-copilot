@@ -6,6 +6,7 @@ import { diff } from "node:util";
 import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+import { signedOutEnvironment } from "../test/fixtures/signed-out.cjs";
 
 if (import.meta.main) await main();
 
@@ -93,13 +94,13 @@ async function checkHandshake(cliPath, transcriptPath, home) {
   const launcher = transcriptPath ? { path: process.execPath, args: [proxy, "--proxy", cliPath] }
     : /\.js$/i.test(cliPath) ? { path: process.execPath, args: [cliPath] } : { path: cliPath };
   // Start with an empty home and pass only the environment needed to spawn the CLI.
-  const { PATH, SystemRoot, WINDIR } = process.env;
-  const env = {
-    PATH, SystemRoot, WINDIR, HOME: home, COPILOT_HOME: join(home, ".copilot"),
+  const { SystemRoot, WINDIR } = process.env;
+  const env = signedOutEnvironment(home, {
+    SystemRoot, WINDIR,
     USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     XDG_CONFIG_HOME: home, XDG_DATA_HOME: home, XDG_CACHE_HOME: home, GIT_CONFIG_NOSYSTEM: "1",
     ...(transcriptPath ? { FAKE_CLI_TRANSCRIPT: transcriptPath } : {}),
-  };
+  });
   const client = new CopilotClient({
     mode: "coding-agent",
     observability: { logLevel: "none" },
