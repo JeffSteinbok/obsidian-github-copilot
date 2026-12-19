@@ -1,5 +1,3 @@
-**Beta:** This plugin is still in beta, and not all the kinks have been worked out yet.
-
 # GitHub Copilot Vault Agent
 
 **This is an unofficial community plugin. It is not affiliated with or endorsed by GitHub or GitHub Copilot.**
@@ -12,28 +10,9 @@
 A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the official
 [GitHub Copilot SDK](https://github.com/github/copilot-sdk) and your local Copilot CLI.
 
-**Tested on macOS only so far.**
+**Beta software.** You may encounter bugs even on the stable release channel.
 
 ![GitHub Copilot Vault Agent chat pane in Obsidian](docs/images/copilot-pane.png)
-
-## Features
-
-- **Copilot Fusion** — pick Fusion Standard, High or Max (plus Auto and every model your plan allows) from the model picker.
-- **Agent chat** — Copilot can read, search, create and edit Markdown notes. Changes require approval by default.
-- **Vault-native tools** — search by title, heading, tag, alias or content; read, list, create, edit and append through Obsidian's vault API. Vault tools don't access hidden, linked or configuration files.
-- **Text counts** — verify draft character limits without running shell commands or requiring shell approval. Unicode code points and UTF-16 code units are reported separately.
-- **Inline approvals** — permission requests appear in the chat thread. Enable **Allow note changes without approval** in plugin settings to skip prompts for creating notes, appending text, and replacing one exact passage. Full and near-full note replacements always require approval. Passage edits return the first 60,000 characters of the previous note in the tool result and indicate any truncation. Appends return only the updated path.
-- **Streaming** markdown with wikilinks, collapsible reasoning and tool calls, copy and insert-into-note.
-- **Activity and steering** — expand the step count to inspect reasoning and tool calls; it collapses when a reply finishes. In Vault mode, send a steering message while Copilot works. Agent mode queues follow-ups until the current reply finishes; Stop cancels queued follow-ups.
-- **Your Copilot setup** — optionally discovers MCP servers from `~/.copilot`. Executable path overrides are stored on the current device. After upgrading, other devices auto-detect the CLI and Node.js until you set an override on each device.
-- **GitHub cloud connectors (preview)** — in Vault mode, enable both **Use my Copilot configuration** and **GitHub cloud connectors** to load services already connected through GitHub. Start a new chat after changing settings. Availability depends on your GitHub account, runtime, and organization policy; connector tools use the normal approval prompts.
-- **Agent mode (preview)** — opt in under plugin settings to use the public Copilot CLI ACP interface. The model picker is populated from the agent's advertised options after the first message; Fusion appears only if advertised.
-
-## Known limitations
-
-- MCP sign-in is available in Vault mode for eligible servers in your user configuration. Agent mode manages authentication separately.
-- The plugin reads Copilot CLI configuration, not VS Code's MCP configuration.
-- Obsidian Mobile is not supported. The plugin has only been tested on macOS so far.
 
 ## Requirements
 
@@ -44,10 +23,22 @@ A GitHub Copilot chat sidebar for [Obsidian](https://obsidian.md), built on the 
 
 ## Install
 
-1. Install the [Copilot CLI](https://github.com/github/copilot-cli), make sure `copilot` runs from your PATH, and sign in with `/login`. Install standalone Node.js as described above.
-2. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/JeffSteinbok/obsidian-github-copilot/releases/latest).
-3. Copy them into `<vault>/.obsidian/plugins/github-copilot-vault/`, then enable **GitHub Copilot Vault Agent** under Obsidian's Community plugins.
-4. Open the chat sidebar. If the CLI is not detected, set its full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. The plugin also checks common installation directories; desktop apps can inherit a different PATH from your terminal.
+### Community plugins (recommended for stable releases)
+
+1. In Obsidian, open **Settings → Community plugins → Browse**.
+2. Search for **GitHub Copilot Vault Agent** by Jeff Steinbok.
+3. Select **Install**, then **Enable**.
+
+### BRAT (for testing prereleases)
+
+1. Install and enable [BRAT](https://github.com/TfTHacker/obsidian42-brat) from Community plugins.
+2. In **Settings → BRAT**, select **Add beta plugin** and enter `JeffSteinbok/obsidian-github-copilot`.
+3. Choose **Latest version** to follow the highest version, including prereleases. To pin a single build, select its version instead. Look for **(Prerelease)** to test a specific beta. If none are listed, only full releases are available.
+4. Select **Add plugin**. Under **Community plugins**, enable **GitHub Copilot Vault Agent** if needed.
+
+### Manual installation
+
+Download `main.js`, `manifest.json` and `styles.css` from the [latest stable release](https://github.com/JeffSteinbok/obsidian-github-copilot/releases/latest). Copy all three into `<vault>/.obsidian/plugins/github-copilot-vault/`, reload Obsidian and enable **GitHub Copilot Vault Agent** under **Community plugins**.
 
 For upgrades, replace the three release files and leave `data.json` in place.
 
@@ -58,30 +49,23 @@ into it to carry over your settings. After copying, disable the 0.1.1 plugin or
 delete its `github-copilot-vault-agent` folder before reloading Obsidian.
 Then reload Obsidian and enable the restored plugin.
 
-## Development
+## Start a chat
 
-```bash
-git clone https://github.com/JeffSteinbok/obsidian-github-copilot.git
-cd obsidian-github-copilot
-npm ci
-npm run lint
-npm test
-npm run test:coverage    # full source coverage and regression thresholds
-npm run build
-npm run test:sdk          # optional: real signed-in CLI, connects and lists models
-npm run test:sdk -- --send # also sends one synthetic prompt; may use Copilot credits
-npm run test:sdk -- --connectors # also checks cloud connector diagnostics
-```
+Click the Copilot ribbon icon or run **GitHub Copilot Vault Agent: Open chat** from the command palette. In Vault mode, try “Find my notes tagged #project and summarize the next steps.” Review any proposed changes in the chat before approving them.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and contribution guidance.
+- **Choose a model.** Use Auto or choose an available model, including Fusion Standard, High or Max if your plan allows.
+- **Work with notes.** Search by title, heading, tag, alias or content. Ask Copilot to create, edit or append to Markdown notes, or count characters without shell access. Counts distinguish Unicode code points from UTF-16 code units.
+- **Follow a reply.** Expand the step count to inspect reasoning and tool calls. Send a follow-up while Copilot works to steer it in Vault mode. Copy a reply, follow wikilinks or insert the response into a note.
 
-## Troubleshooting
+### Optional connections and modes
 
-### MCP and cloud connector status
-
-For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names. A server without a live observation may show `unobserved`. Pending and unobserved servers may still connect. If the CLI reports an organization policy block, contact your administrator. Copy connection status omits the displayed sign-in name.
+- **MCP servers.** In plugin settings, turn on **Use my Copilot configuration** to discover servers from `~/.copilot`. The plugin reads Copilot CLI configuration, not VS Code’s MCP configuration.
+- **GitHub cloud connectors (preview).** In Vault mode, also enable **GitHub cloud connectors** and start a new chat. Services already connected through GitHub use the usual approval prompts. Availability depends on your account, runtime and organization policy.
+- **Agent mode (preview).** Enable this in settings to use the CLI’s ACP interface. [Review its broader access](#privacy) first. The agent manages authentication separately and supplies the model list after your first message. Follow-ups queue until the current reply finishes. **Stop** cancels queued follow-ups.
 
 ### Sign in to an MCP server
+
+Version 0.2.1 does not include in-app MCP sign-in. Follow these steps in builds with MCP OAuth support.
 
 1. In Vault mode enable **Use my Copilot configuration**. Send a message and wait for the response to finish.
 2. Select **Check MCP and connectors** in Settings. If a server reports `needs-auth`, choose **Sign in to MCP** to list eligible servers. Only enabled, user-configured servers reported by the active chat are eligible. The CLI must confirm that policy allows third-party MCP.
@@ -89,6 +73,12 @@ For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Ag
 4. To stop an attempt, select **Cancel sign-in and reconnect** or reconnect Copilot from Settings. This stops the CLI, including any active turn and pending sign-ins. Closing the browser alone may leave the CLI waiting until its timeout.
 
 The Copilot CLI handles PKCE, the local loopback callback and token exchange. Vault mode requests in-memory token storage for the session. Reconnecting may require signing in again. The plugin does not save credentials or include the authorization URL in diagnostics. This flow requires a CLI with MCP OAuth support and an HTTPS authorization endpoint. It excludes workspace, plugin and managed servers.
+
+## Troubleshooting
+
+### MCP and cloud connector status
+
+For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names. A server without a live observation may show `unobserved`. Pending and unobserved servers may still connect. If the CLI reports an organization policy block, contact your administrator. Copy connection status omits the displayed sign-in name.
 
 ### Diagnostic logs
 
@@ -99,7 +89,7 @@ The Copilot CLI handles PKCE, the local loopback callback and token exchange. Va
 
 ### Copilot CLI not found
 
-Follow [Install](#install), or enter the full path to the Copilot CLI in plugin settings. On Windows, choose `copilot.exe` or the CLI’s `.js` entry. The `.cmd` and `.ps1` shims cannot be started directly.
+Desktop apps can inherit a different PATH from your terminal. Set the full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. CLI and Node.js path overrides are device-specific. On Windows, choose `copilot.exe` or the CLI’s `.js` entry. The `.cmd` and `.ps1` shims cannot be started directly.
 
 ### CLI version not supported
 
@@ -143,7 +133,8 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 - The plugin writes diagnostic logs outside the vault to the local log folder shown in settings. It also writes a temporary SDK host script to the operating system's temporary directory when connecting to the CLI.
 - The CLI runs with your vault as its working directory. Vault mode exposes the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. Opting into cloud connectors also makes already-connected GitHub connector tools available when supported. Vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in Vault mode.
 - Agent mode uses the CLI's broader built-in capabilities and configuration, including possible file and shell access outside the vault-tool restrictions. ACP permission requests are presented for approval when supported by the agent. The Vault mode configuration-discovery toggle, custom instructions, and vault-tool path protections do not constrain the CLI's own tools. Use Agent mode only if you trust the CLI and its configuration.
-- Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. To replace all or nearly all of a note, use full content replacement, which always prompts. The edit tool treats a passage covering at least 90% of the normalized note length as a full replacement. For this check it removes a leading byte order mark (BOM), converts line endings to LF, applies Unicode NFC, and trims surrounding whitespace on both strings. Passage edits still require an exact match in the original note. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
+- Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. To replace all or nearly all of a note, use full content replacement, which always prompts. The edit tool treats a passage covering at least 90% of the normalized note length as a full replacement. For this check it removes a leading byte order mark (BOM), converts line endings to LF, applies Unicode NFC, and trims surrounding whitespace on both strings. Passage edits still require an exact match in the original note. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. Passage edits return up to 60,000 characters of the previous note and indicate truncation. Appends return only the updated path.
+- User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
 - Assistant Markdown is sanitized and rendered independently of Obsidian's Markdown processors. Remote Markdown images appear as links and only open when clicked.
 
 ### Desktop APIs
@@ -167,3 +158,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 #### Electron access
 
 The plugin uses the browser clipboard API for its copy buttons. It does not load Electron's clipboard, shell, or remote APIs.
+
+## Contributing
+
+See the [development guide](CONTRIBUTING.md) for building, testing, contributing and releasing.
