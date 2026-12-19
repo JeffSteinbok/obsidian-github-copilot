@@ -91,9 +91,12 @@ export class Logger {
       this.consoleWindow = now;
       this.consoleCount = 0;
     }
-    // Debug explicitly opts into non-error console output.
-    // eslint-disable-next-line no-console
-    if (this.consoleCount++ < CONSOLE_LIMIT) console[level](`[GitHub Copilot Vault Agent] ${line}`);
+    if (this.consoleCount++ >= CONSOLE_LIMIT) return;
+    const message = `[GitHub Copilot Vault Agent] ${line}`;
+    if (level === "error") console.error(message);
+    else if (level === "warn") console.warn(message);
+    else if (level === "info") console.info(message);
+    else console.debug(message);
   }
 }
 

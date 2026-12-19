@@ -27,4 +27,11 @@ export default defineConfig([
       ],
     },
   },
+  {
+    files: ["src/services/logger.ts"],
+    rules: {
+      "no-console": ["error", { allow: ["error", "warn", "info", "debug"] }],
+      "obsidianmd/rule-custom-message": "off",
+    },
+  },
 ]);

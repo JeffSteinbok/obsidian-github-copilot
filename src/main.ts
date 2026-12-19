@@ -67,7 +67,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
           return;
         }
         try {
-          const ownerWindow = document.defaultView;
+          const ownerWindow = activeDocument.defaultView;
           if (!ownerWindow) throw new Error("Clipboard window unavailable");
           await ownerWindow.navigator.clipboard.writeText(diagnostics);
           new Notice("Copied recent Copilot diagnostics");
@@ -123,9 +123,8 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
 
   private openSettings(): void {
     // Obsidian does not expose a public API for opening a specific settings tab.
-    const setting: unknown = (this.app as unknown as { setting?: unknown }).setting;
-    if (setting && typeof setting === "object" && "open" in setting && "openTabById" in setting &&
-      typeof setting.open === "function" && typeof setting.openTabById === "function") {
+    const setting = (this.app as unknown as { setting?: { open?: () => void; openTabById?: (id: string) => void } }).setting;
+    if (typeof setting?.open === "function" && typeof setting.openTabById === "function") {
       try {
         setting.open();
         setting.openTabById(this.manifest.id);

@@ -10,6 +10,7 @@ vi.mock("obsidian", async (importOriginal) => ({
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.mocked(Notice).mockClear();
 });
 
@@ -116,6 +117,7 @@ it("captures the selection and waits for startup before sending it", async () =>
 
 it("copies only sanitized recent diagnostics and clears them when logging is turned off", async () => {
   userEvent.setup();
+  vi.stubGlobal("activeDocument", document);
   const { plugin } = setup(null);
   await plugin.onload();
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
@@ -137,6 +139,7 @@ it("copies only sanitized recent diagnostics and clears them when logging is tur
 
 it("does not copy when diagnostics are off and handles clipboard failure", async () => {
   userEvent.setup();
+  vi.stubGlobal("activeDocument", document);
   const { plugin } = setup(null);
   await plugin.onload();
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
