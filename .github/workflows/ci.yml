@@ -12,34 +12,28 @@ permissions:
 
 jobs:
   changes:
+    uses: ./.github/workflows/change-classification.yml
+
+  docs:
+    needs: changes
+    if: needs.changes.outputs.version_only != 'true'
     runs-on: ubuntu-latest
-    outputs:
-      version_only: ${{ steps.classify.outputs.version_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '^24.15.0'
-      - name: Classify the change
-        id: classify
-        run: |
-          set -euo pipefail
-          node --test scripts/classify-changes.test.mjs
-          # Pushes to main always get the full suite. Pull requests and dispatched runs
-          # on a branch skip it only when they change nothing but the version fields.
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "version_only=false" >> "$GITHUB_OUTPUT"
-          else
-            git fetch --no-tags origin main
-            node scripts/classify-changes.mjs origin/main
-          fi
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/check-docs.test.mjs scripts/check-ci-gate.test.mjs
+      - run: node scripts/check-docs.mjs
+      - run: npx vitest run src/services/errors.test.ts
 
   check:
     needs: changes
-    if: needs.changes.outputs.version_only != 'true'
+    if: needs.changes.outputs.version_only != 'true' && needs.changes.outputs.docs_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +58,7 @@ jobs:
 
   community-directory:
     needs: changes
-    if: needs.changes.outputs.version_only != 'true'
+    if: needs.changes.outputs.version_only != 'true' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,7 +92,7 @@ jobs:
 
   cli-handshake:
     needs: changes
-    if: needs.changes.outputs.version_only != 'true'
+    if: needs.changes.outputs.version_only != 'true' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -118,26 +112,19 @@ jobs:
       - name: Check the signed-out headless handshake
         run: node scripts/check-cli-handshake.mjs "$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js" --compare-pinned
 
-  # The single required check. It always runs: a version-only bump gets a fast manifest
-  # validation, everything else must pass the full jobs above.
+  # The single required check always reports, including when a dependency fails.
   gate:
     if: always()
-    needs: [changes, check, community-directory, cli-handshake]
+    needs: [changes, docs, check, community-directory, cli-handshake]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require the full jobs
-        if: needs.changes.outputs.version_only != 'true'
+      - name: Require the appropriate jobs
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          set -euo pipefail
-          echo "results: $RESULTS"
-          for result in $RESULTS; do
-            [[ "$result" == success ]] || { echo "::error::A required job did not succeed ($result)"; exit 1; }
-          done
+          RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/check-ci-gate.mjs
       - name: Validate version files
         if: needs.changes.outputs.version_only == 'true'
         run: |
