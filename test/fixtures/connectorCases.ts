@@ -18,8 +18,8 @@ export const connectorCases = [
     diagnostics: { ...reconciled, runtimeServerStates: { failed: 1 } },
   },
   {
-    mode: "connector-policy", warning: /not ready \(stopped: 1\)/,
-    diagnostics: { ...reconciled, runtimeServerStates: { stopped: 1 } },
+    mode: "connector-policy", warning: /policy blocks third-party MCP/,
+    diagnostics: { ...enabled, connectedCount: 1, mcpPolicyBlocked: true },
   },
   {
     mode: "connector-enabled", warning: undefined,

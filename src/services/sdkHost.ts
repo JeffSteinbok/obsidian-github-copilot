@@ -1,10 +1,11 @@
 import { setTimeout, clearTimeout, setInterval, clearInterval } from "node:timers";
 import type { Readable, Writable } from "node:stream";
-import type { CopilotClient, CopilotSession, PermissionRequestResult } from "@microsoft/copilot-sdk";
+import type { ConnectorMcpStatus, CopilotClient, CopilotSession, PermissionRequestResult } from "@microsoft/copilot-sdk";
 import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { execFile } from "node:child_process";
 import { failure, safeVersion, serializeError, type ErrorPhase } from "./errors";
 import { isMessage, type Call, type ConnectorDiagnostics, type ConnectorInitialization, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
+import { authorizationUrl, mcpPolicyBlocked, signInServers } from "./mcpAuth";
 import { AcpSession } from "./acpSession";
 
 function probeCliVersion(path: string): Promise<string | undefined> {
@@ -18,13 +19,23 @@ function probeCliVersion(path: string): Promise<string | undefined> {
   });
 }
 
+function availability(value: string) {
+  return value === "enabled" || value === "disabled" || value === "unavailable" ? value : "error";
+}
+
+function connectorState(value: ConnectorMcpStatus) {
+  return ["connected", "pending", "needs_auth", "failed", "stopped", "disabled", "not_configured"].includes(value)
+    ? value : "not_configured";
+}
+
 async function initializeConnectors(session: CopilotSession, mcpToolsAllowed: boolean): Promise<ConnectorInitialization> {
   if (!mcpToolsAllowed) return { warning: "GitHub cloud connectors need Use my Copilot configuration enabled in Settings." };
+  if (await mcpPolicyBlocked(session)) return { warning: "Your organization’s policy blocks third-party MCP servers." };
   let stage = "checking availability";
   try {
     const capabilities = await session.rpc.connectors.getCapabilities();
     if (capabilities.availability !== "enabled") {
-      return { warning: `GitHub cloud connectors are ${capabilities.availability} for this chat. Check your account and organization policy in Settings.` };
+      return { warning: `GitHub cloud connectors are ${availability(capabilities.availability)} for this chat. Check your account and organization policy in Settings.` };
     }
     stage = "selecting the account";
     const account = await session.rpc.connectors.getAccount();
@@ -36,12 +47,12 @@ async function initializeConnectors(session: CopilotSession, mcpToolsAllowed: bo
     stage = "loading connected services";
     const status = await session.rpc.connectors.reconcile({ accountId: account.accountId });
     if (status.availability !== "enabled") {
-      return { warning: `GitHub cloud connectors became ${status.availability} while loading.` };
+      return { warning: `GitHub cloud connectors became ${availability(status.availability)} while loading.` };
     }
     if (!status.runtimeServers.length) {
       return { warning: "GitHub found connected services but no connector servers are ready yet. Send a message, then select Check MCP and connectors in Settings." };
     }
-    const states = status.runtimeServers.map(({ status: state }) => state);
+    const states = status.runtimeServers.map(({ status: state }) => connectorState(state));
     if (states.some((state) => state === "failed" || state === "needs_auth" || state === "stopped" || state === "disabled")) {
       const counts = [...new Set(states)].map((state) => `${state}: ${states.filter((item) => item === state).length}`).join(", ");
       return { warning: `Some GitHub cloud connectors are not ready (${counts}). Send a message, then select Check MCP and connectors in Settings.` };
@@ -190,9 +201,9 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           }
         }
         if (accountsResult.status === "fulfilled") {
-          const { availability, accounts } = accountsResult.value;
-          result.discovery = availability;
-          if (availability === "enabled") {
+          const { accounts } = accountsResult.value;
+          result.discovery = availability(accountsResult.value.availability);
+          if (result.discovery === "enabled") {
             result.accountCount = accounts.length;
             if (authResult.status === "fulfilled") {
               const { login, host, authType } = authResult.value;
@@ -219,9 +230,11 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
         } else if (sessionId) {
           const session = getSession(sessionId);
           result.sessionMcpToolsAllowed = sessions.get(sessionId)?.mcpToolsAllowed;
-          const [capabilities, status, mcp] = await Promise.allSettled([
+          const [capabilities, status, mcp, policy] = await Promise.allSettled([
             session.rpc.connectors.getCapabilities(), session.rpc.connectors.getStatus(), session.rpc.mcp.listConfigured(),
+            mcpPolicyBlocked(session),
           ]);
+          if (policy.status === "fulfilled" && policy.value) result.mcpPolicyBlocked = true;
           if (mcp.status === "fulfilled") {
             const counts: Record<string, number> = {};
             const known = ["connected", "failed", "needs-auth", "pending", "disabled", "stopped", "not_configured"];
@@ -233,19 +246,41 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             result.mcpStatus = "checked";
             result.mcpServerStates = counts;
           } else result.mcpStatus = "error";
-          if (capabilities.status === "fulfilled") result.session = capabilities.value.availability;
+          if (capabilities.status === "fulfilled") result.session = availability(capabilities.value.availability);
           if (status.status === "fulfilled") {
             result.sessionStatus = "checked";
             result.sessionAccount = status.value.accountId ? "selected" : "not selected";
             result.runtimeServers = status.value.runtimeServers.length;
             if (status.value.runtimeServers.length) {
               const counts: NonNullable<ConnectorDiagnostics["runtimeServerStates"]> = {};
-              for (const { status: state } of status.value.runtimeServers) counts[state] = (counts[state] ?? 0) + 1;
+              for (const server of status.value.runtimeServers) {
+                const state = connectorState(server.status);
+                counts[state] = (counts[state] ?? 0) + 1;
+              }
               result.runtimeServerStates = counts;
             }
           } else result.sessionStatus = "error";
         }
         return result;
+      }
+      case "mcpSignInServers":
+      case "mcpLogin": {
+        const [id, name] = call.args;
+        const entry = sessions.get(id);
+        try {
+          if (!entry?.mcpToolsAllowed || stopping) throw new Error();
+          const servers = await signInServers(entry.session);
+          if (stopping || sessions.get(id) !== entry) throw new Error();
+          if (call.method === "mcpSignInServers") return servers;
+          if (!name || !servers.includes(name)) throw new Error();
+          const login = await entry.session.rpc.mcp.oauth.login({
+            serverName: name, clientName: "GitHub Copilot Vault Agent",
+          });
+          if (stopping || sessions.get(id) !== entry || login.authorizationId) throw new Error();
+          return login.authorizationUrl === undefined ? null : authorizationUrl(login.authorizationUrl);
+        } catch {
+          throw new Error("MCP sign-in unavailable.");
+        }
       }
       case "connectorInitialization": {
         const entry = sessions.get(call.args[0]);
@@ -279,7 +314,7 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           ? [] : Object.keys((await client.rpc.mcp.config.list()).servers);
         const config: Parameters<CopilotClient["createSession"]>[0] = {
           ...options,
-          mcp: { disabledServers },
+          mcp: { disabledServers, oauthTokenStorage: "in-memory" },
           ...(managedConnectors && options.enableConfigDiscovery
             ? { experiments: { flags: { MANAGED_MCP_SERVERS: true } } } : {}),
           tools: {
@@ -298,6 +333,7 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             }) as PermissionRequestResult,
           },
           events: { streaming: true, onEvent: (event) => {
+            if (event.type.startsWith("mcp.oauth_")) return;
             if (sessionId && sessions.has(sessionId)) send({ kind: "event", sessionId, event });
           } },
         };

@@ -169,6 +169,36 @@ export class CopilotService {
     return result;
   }
 
+  async mcpSignInServers() {
+    const { client, session, turnId } = this;
+    const ensureCurrent = () => {
+      const settings = this.getSettings();
+      if (client !== this.client || session !== this.session || turnId !== this.turnId ||
+          this.sessionRefresh || this.store.getState().busy || !settings.loadUserConfig ||
+          settings.agentMode || this.sessionAgentMode) throw new Error("MCP sign-in unavailable.");
+    };
+    if (!client || !session) throw new Error("Open a Vault chat first.");
+    ensureCurrent();
+    const names = await this.withTimeout(client.call("mcpSignInServers", session), this.timeoutMs, "Checking MCP servers");
+    ensureCurrent();
+    return names.map((name) => ({
+      name,
+      start: async () => {
+        ensureCurrent();
+        const url = await this.withTimeout(client.call("mcpLogin", session, name), this.timeoutMs, "Starting MCP sign-in");
+        ensureCurrent();
+        if (!url) return null;
+        return {
+          origin: new URL(url).origin,
+          open: (ownerWindow: Window) => {
+            ensureCurrent();
+            ownerWindow.open(url, "_blank", "noopener,noreferrer");
+          },
+        };
+      },
+    }));
+  }
+
   private async getSession(): Promise<string> {
     await this.connect();
     const client = this.client;

@@ -1,8 +1,9 @@
 // After npm run build, pass the SDK-pinned CLI's npm-loader.js (see e2e.yml).
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { endpoint } from "./endpoint.mjs";
 import { loadPlugin, configureBridge } from "./plugin.mjs";
@@ -30,6 +31,33 @@ function configureServers(home, url) {
   };
   fs.writeFileSync(join(config, "mcp-config.json"), JSON.stringify({ mcpServers }));
   return log;
+}
+
+async function signIn(service, model) {
+  const servers = await service.mcpSignInServers();
+  assert.deepEqual(servers.map(server => server.name), ["locked"]);
+  assert.equal(model.registrations, 0, "Read-only checks started OAuth");
+  const login = await servers[0].start();
+  assert.ok(login.origin === "https://example.invalid", "Unexpected authorization origin");
+  // Simulate browser consent locally. Never request the authorization endpoint
+  // or print the URL, state, code, or credentials, even on failure.
+  let callback;
+  login.open({ open(value) {
+    const params = new URL(value).searchParams;
+    callback = new URL(params.get("redirect_uri"));
+    callback.searchParams.set("state", params.get("state"));
+    callback.searchParams.set("code", randomUUID());
+  } });
+  const ok = await fetch(callback, { redirect: "manual", signal: AbortSignal.timeout(5000) })
+    .then(response => response.ok, () => false);
+  assert.ok(ok, "CLI loopback callback failed");
+  const deadline = Date.now() + 15_000;
+  while (true) {
+    const { mcpServerStates } = await service.connectorDiagnostics();
+    if (!mcpServerStates["needs-auth"] && mcpServerStates.connected >= 3) break;
+    assert.ok(Date.now() < deadline, "Expected the authenticated server to connect");
+    await delay(100);
+  }
 }
 
 async function exercise(home, model, agentMode) {
@@ -102,6 +130,9 @@ async function exercise(home, model, agentMode) {
       assert.equal(fs.existsSync(starts), false, "User servers started with discovery off");
       assert.equal(model.challenges, 0);
       assert.equal((await service.connectorDiagnostics()).sessionMcpToolsAllowed, false);
+      await assert.rejects(service.mcpSignInServers());
+      assert.equal(model.challenges, 0);
+      assert.equal(fs.existsSync(starts), false);
     }
 
     await plugin.updateSettings({ loadUserConfig: true });
@@ -127,22 +158,56 @@ async function exercise(home, model, agentMode) {
     await turn("vault_append_note", [...agentApproval, ["custom-tool", "once"]], "approved");
     assert.deepEqual(calls, ["read", "write"]);
     assert.equal(fs.readFileSync(file, "utf8"), "before\napproved");
-    console.log(`CLI ${state.cliVersion} passed ${agentMode ? "ACP" : "Vault"} mode.`);
+    if (!agentMode) {
+      await signIn(service, model);
+      await service.reconnect();
+      await turn("vault_read_note", []);
+      assert.equal((await service.connectorDiagnostics()).mcpServerStates["needs-auth"], 1,
+        "Session credentials survived reconnect");
+      const [server] = await service.mcpSignInServers();
+      const pending = await server.start();
+      await service.reconnect();
+      assert.throws(() => pending.open({ open() { assert.fail("Opened a cancelled sign-in"); } }), /unavailable/);
+    }
   } finally {
+    console.log(`Stopping the ${agentMode ? "ACP" : "Vault"} session.`);
     await service.dispose();
+  }
+}
+
+// Recursive rm applies maxRetries at every depth. A single locked file can
+// multiply those waits up the directory tree, so retry only the whole removal.
+async function removeHome(home) {
+  for (let retries = 0; ; retries++) {
+    try {
+      await fs.promises.rm(home, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (retries >= 10 || !["EPERM", "EBUSY", "ENOTEMPTY", "EMFILE", "ENFILE"].includes(error.code)) throw error;
+      await delay(100 * (retries + 1));
+    }
   }
 }
 
 for (const agentMode of [false, true]) {
   const home = fs.mkdtempSync(join(tmpdir(), "gcv-e2e-"));
-  // The bridge also uses os.homedir() for the SDK host working directory.
+  // The bridge uses os.homedir() for its working directory (USERPROFILE on Windows).
   process.env.HOME = home;
+  process.env.USERPROFILE = home;
   process.env.COPILOT_HOME = join(home, ".copilot");
-  const model = await endpoint();
+  const mode = agentMode ? "ACP" : "Vault";
+  const model = await endpoint({ oauth: !agentMode });
   try {
+    assert.equal(homedir(), home, "The SDK host must start in the isolated home");
     await exercise(home, model, agentMode);
+    if (agentMode) assert.equal(model.registrations, 0, "ACP attempted interactive OAuth");
   } finally {
-    model.close();
-    fs.rmSync(home, { recursive: true, force: true });
+    try {
+      await model.close();
+    } finally {
+      console.log(`Removing the isolated ${mode} home.`);
+      await removeHome(home);
+    }
   }
+  console.log(`CLI ${copilotCliVersion} passed ${mode} mode.`);
 }
