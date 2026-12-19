@@ -63,6 +63,17 @@ Describe the change and how you tested it, link related issues, and add focused 
 
 Start a fresh branch from current `main`; never write directly to `main` or use an admin bypass. Do not add commits to a merged PR branch. Before merging, wait for every check on the PR head to finish and pass, including non-required checks such as the macOS Obsidian smoke test. After merging, confirm all checks on `main` pass before reporting completion or releasing.
 
+For pull requests changing only `README.md`, `CONTRIBUTING.md`, or Markdown files
+with simple alphanumeric, hyphen, or underscore names under `docs/`, CI checks
+local links, anchors, and required privacy disclosures
+instead of running builds and end-to-end or desktop smoke tests. Mixed changes,
+release inputs, and unknown paths run the full suite. Main pushes always run
+the full suite to preserve release verification; manual dispatch also runs the
+full suite except for the existing version-only CI shortcut. The required
+`gate` reports either path and fails if its expected checks fail or do not run.
+The docs checks can be run locally with `node scripts/check-docs.mjs` and
+`npx vitest run src/services/errors.test.ts` after `npm ci`.
+
 Maintainers can find the stable and beta release procedures in [RELEASING.md](RELEASING.md).
 
 ## Community-directory checks
