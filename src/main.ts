@@ -1,6 +1,7 @@
-import { Plugin, type App, type WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, type App, type WorkspaceLeaf } from "obsidian";
 import { COPILOT_ICON, registerIcons } from "./icons";
 import { CopilotService } from "./services/CopilotService";
+import { Logger } from "./services/logger";
 import { CopilotVaultSettingTab } from "./settings/SettingsTab";
 import { createChatStore, type ChatStore } from "./store/chatStore";
 import { DEFAULT_SETTINGS, VIEW_TYPE_COPILOT_VAULT, migrateSettings, type CopilotVaultSettings } from "./types/settings";
@@ -22,6 +23,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   settings: CopilotVaultSettings = { ...DEFAULT_SETTINGS };
   store!: ChatStore;
   service!: CopilotService;
+  private logger!: Logger;
 
   async onload(): Promise<void> {
     registerIcons();
@@ -36,7 +38,8 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
     if (local == null) this.app.saveLocalStorage(this.pathsStorageKey, paths);
     if (hasLegacyPaths) await this.saveSettings();
     this.store = createChatStore({ model: this.settings.model });
-    this.service = new CopilotService(this.app, this.store, () => this.settings, undefined, { saveDefaultModel: () => this.updateSettings({ model: "" }) });
+    this.logger = new Logger(() => this.settings.logLevel);
+    this.service = new CopilotService(this.app, this.store, () => this.settings, this.logger, { saveDefaultModel: () => this.updateSettings({ model: "" }) });
 
     this.registerView(
       VIEW_TYPE_COPILOT_VAULT,
@@ -54,6 +57,25 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
 
     this.addRibbonIcon(COPILOT_ICON, "Open GitHub Copilot Vault Agent", () => void this.activateView());
     this.addCommand({ id: "open-chat", name: "Open chat", callback: () => void this.activateView() });
+    this.addCommand({
+      id: "copy-recent-diagnostics",
+      name: "Copy recent diagnostics",
+      callback: async () => {
+        const diagnostics = this.logger.recent();
+        if (!diagnostics) {
+          new Notice(this.settings.logLevel === "off" ? "Diagnostic logging is off" : "No recent Copilot diagnostics");
+          return;
+        }
+        try {
+          const ownerWindow = activeDocument.defaultView;
+          if (!ownerWindow) throw new Error("Clipboard window unavailable");
+          await ownerWindow.navigator.clipboard.writeText(diagnostics);
+          new Notice("Copied recent Copilot diagnostics");
+        } catch {
+          new Notice("Could not copy recent Copilot diagnostics");
+        }
+      },
+    });
     this.addCommand({
       id: "new-chat",
       name: "New chat",
@@ -83,6 +105,7 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   async updateSettings(patch: Partial<CopilotVaultSettings>): Promise<void> {
     const { cliPath, nodePath, ...syncedPatch } = patch;
     this.settings = { ...this.settings, ...patch };
+    if (patch.logLevel === "off") this.logger.clear();
     if (cliPath !== undefined || nodePath !== undefined) {
       this.app.saveLocalStorage(this.pathsStorageKey, executablePaths(this.settings));
     }
@@ -99,9 +122,18 @@ export default class GitHubCopilotVaultPlugin extends Plugin {
   }
 
   private openSettings(): void {
-    const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
-    setting?.open();
-    setting?.openTabById(this.manifest.id);
+    // Obsidian does not expose a public API for opening a specific settings tab.
+    const setting = (this.app as unknown as { setting?: { open?: () => void; openTabById?: (id: string) => void } }).setting;
+    if (typeof setting?.open === "function" && typeof setting.openTabById === "function") {
+      try {
+        setting.open();
+        setting.openTabById(this.manifest.id);
+        return;
+      } catch {
+        // Fall back to manual navigation if the undocumented API changes.
+      }
+    }
+    new Notice("Open Settings and select GitHub Copilot Vault Agent.");
   }
 
   async activateView(): Promise<void> {

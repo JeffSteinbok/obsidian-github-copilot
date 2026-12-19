@@ -82,10 +82,10 @@ For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Ag
 
 ### Diagnostic logs
 
-1. Set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
-2. Open the local log folder shown beside the setting and inspect `copilot.log` (or `copilot.previous.log` for rotated entries). On macOS the folder is `~/Library/Logs/GitHub Copilot Vault Agent/`. Enabled levels can also report errors in Obsidian's developer console. **Off** disables logging.
-3. Include relevant entries with a bug report after reviewing and redacting personal paths or other sensitive information. The plugin logs connection stages and error codes, not transcripts, credentials, note contents, tool arguments or raw CLI output.
-4. Set the log level back to **Info** or **Off** when finished. The plugin keeps at most two log files of up to 1 MiB each.
+1. By default, **Info** diagnostics are kept in memory and only errors are sent to Obsidian's developer console. To include detailed lifecycle events and show all enabled events in the console, set **Diagnostic log level** to **Debug** in **Settings → GitHub Copilot Vault Agent**, then reproduce the problem.
+2. Run **GitHub Copilot Vault Agent: Copy recent diagnostics** from the command palette to copy the bounded in-memory history. Alternatively, inspect Obsidian's developer console. Console output is rate-limited.
+3. Review entries before including them in a bug report. Diagnostics contain operational metadata, not prompts, chat, notes, paths, credentials, tool payloads or raw SDK/CLI output.
+4. Set the log level back to **Info** or **Off** when finished. **Off** stops collection and output and clears the recent history. History is lost when the plugin is reloaded; this version does not write diagnostic log files or delete files left by older versions.
 
 ### Copilot CLI not found
 
@@ -134,10 +134,10 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 ## Privacy
 
 - The plugin requires a GitHub account with an active Copilot subscription. It sends requests through your local Copilot CLI. Prompts, selected text and information the agent reads may be sent to the Copilot service. When enabled, the current-note toggle attaches the note path to new messages.
-- The plugin writes diagnostic logs outside the vault to the local log folder shown in settings. It also writes a temporary SDK host script to the operating system's temporary directory when connecting to the CLI.
+- The plugin retains a bounded recent history of sanitized diagnostic events in memory and writes errors to Obsidian's developer console by default. Debug enables additional console output; Off disables both. It writes no diagnostic log files. It also writes a temporary SDK host script to the operating system's temporary directory when connecting to the CLI.
 - The CLI runs with your vault as its working directory. Vault mode exposes the plugin's vault tools and, if you enable configuration discovery, your configured MCP tools. Opting into cloud connectors also makes already-connected GitHub connector tools available when supported. Vault tools read notes without prompting and exclude hidden, linked, and configuration files. CLI built-in tools are unavailable in Vault mode.
 - Agent mode uses the CLI's broader built-in capabilities and configuration, including possible file and shell access outside the vault-tool restrictions. ACP permission requests are presented for approval when supported by the agent. The Vault mode configuration-discovery toggle, custom instructions, and vault-tool path protections do not constrain the CLI's own tools. Use Agent mode only if you trust the CLI and its configuration.
-- Note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage. To replace all or nearly all of a note, use full content replacement, which always prompts. The edit tool treats a passage covering at least 90% of the normalized note length as a full replacement. For this check it removes a leading byte order mark (BOM), converts line endings to LF, applies Unicode NFC, and trims surrounding whitespace on both strings. Passage edits still require an exact match in the original note. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. Passage edits return up to 60,000 characters of the previous note and indicate truncation. Appends return only the updated path.
+- In Vault mode, note changes prompt in chat by default. **Allow note changes without approval** skips prompts for creating notes, appending text, and replacing one exact passage; it does not relax the vault-tool path protections above. To replace all or nearly all of a note, use full content replacement, which always prompts. The edit tool treats a passage covering at least 90% of the normalized note length as a full replacement. For this check it removes a leading byte order mark (BOM), converts line endings to LF, applies Unicode NFC, and trims surrounding whitespace on both strings. Passage edits still require an exact match in the original note. If you approve an eligible tool for the session, later eligible uses of that tool in the same session skip the prompt. Passage edits return up to 60,000 characters of the previous note and indicate truncation. Appends return only the updated path.
 - User-configured MCP servers can exchange data with their own services if you enable configuration discovery and approve their use.
 - Assistant Markdown is sanitized and rendered independently of Obsidian's Markdown processors. Remote Markdown images appear as links and only open when clicked.
 
@@ -149,7 +149,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 #### Filesystem access
 
-- The plugin uses `fs` to locate the Node.js and Copilot CLI executables, create and clean up the temporary host script, write local diagnostics, and check for linked or special files before vault tools access them. Vault note content goes through Obsidian's vault API.
+- The plugin uses `fs` to locate the Node.js and Copilot CLI executables, create and clean up the temporary host script, and check for linked or special files before vault tools access them. Vault note content goes through Obsidian's vault API.
 
 #### Vault enumeration
 
@@ -157,7 +157,7 @@ Use **Stop** if a response stalls, or **Reconnect** if the CLI or its Node.js ho
 
 #### Clipboard access
 
-- The Copy button writes an assistant response to the clipboard. Copy diagnostics on an error writes the version and error fields listed above. The sidebar menu's Copy diagnostics writes only the plugin version, the build commit when the build includes one, and the Obsidian version. It never includes paths, vault names, notes, chat, or credentials. Copy connection status writes connection versions and the MCP snapshot without the sign-in name, server names or sign-in links. The plugin does not read the clipboard.
+- The Copy button writes an assistant response to the clipboard. Copy diagnostics on an error writes the version and error fields listed above. The sidebar menu's Copy diagnostics writes only the plugin version, the build commit when the build includes one, and the Obsidian version. The separate Copy recent diagnostics command copies the sanitized in-memory event history described above. Copy connection status writes connection versions and the MCP snapshot without the sign-in name, server names or sign-in links. The plugin does not read the clipboard.
 
 #### Electron access
 
