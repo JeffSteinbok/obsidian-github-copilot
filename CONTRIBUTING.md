@@ -4,7 +4,7 @@ Thank you for helping improve GitHub Copilot Vault Agent. For bugs and feature r
 
 ## Development setup
 
-Use Obsidian Desktop, standalone Node.js (22.22.2+ on Node 22, 24.15.0+ on Node 24, or 26.0.0+), and a separately installed, signed-in [Copilot CLI](https://github.com/github/copilot-cli) available on your PATH. See the [installation instructions](README.md#install) for CLI detection and configuration.
+Use Obsidian Desktop, standalone Node.js (22.22.2+ on Node 22, 24.15.0+ on Node 24, or 26.0.0+), and a separately installed, signed-in [Copilot CLI](https://github.com/github/copilot-cli) available on your PATH. See [Requirements](README.md#requirements) for CLI installation and sign-in. If Obsidian cannot detect the CLI, follow [Copilot CLI not found](README.md#copilot-cli-not-found).
 
 ```bash
 git clone https://github.com/JeffSteinbok/obsidian-github-copilot.git
@@ -16,7 +16,9 @@ npm run test:coverage
 npm run build
 ```
 
-For manual testing, copy the built `main.js`, `manifest.json`, and `styles.css` into the plugin directory of a test vault, then enable or reload the plugin in Obsidian. Use a test vault rather than private notes when creating screenshots or sharing examples. `npm run dev` rebuilds `main.js` on source changes.
+Use `npm test` for a test run without coverage.
+
+For manual testing, copy the built `main.js`, `manifest.json`, and `styles.css` into `<test-vault>/.obsidian/plugins/github-copilot-vault/`, then enable or reload the plugin in Obsidian. Use a test vault rather than private notes when creating screenshots or sharing examples. `npm run dev` rebuilds `main.js` on source changes.
 
 ## Copilot CLI tests
 
@@ -38,7 +40,7 @@ npm run test:coverage
 
 The recorder forwards the CLI traffic and writes only allowlisted method names, synthetic IDs, and selected handshake fields. It replaces other payloads with placeholders. Review recordings for private data before committing. The committed traces end at shutdown because the CLI is signed out. The scripted fake covers the chat and tool flows.
 
-`npm run test:sdk` connects to a signed-in CLI. Set `GCV_REQUIRE_FUSION=1` to require Fusion in its catalog. `npm run test:sdk -- --send` asks the model to read a synthetic note from a temporary vault and return its contents. This may use Copilot credits.
+`npm run test:sdk` connects to a signed-in CLI and lists models. Use `npm run test:sdk -- --connectors` to check cloud connector diagnostics. Set `GCV_REQUIRE_FUSION=1` to require Fusion in its catalog. `npm run test:sdk -- --send` asks the model to read a synthetic note from a temporary vault and return its contents. This may use Copilot credits.
 
 ## Pull requests
 
