@@ -1,4 +1,4 @@
-// After npm run build: node test/obsidian/run.mjs [path/to/@github/copilot/npm-loader.js]
+// From the repository root after npm run build: node test/obsidian/run.mjs [path/to/@github/copilot/npm-loader.js]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -27,13 +27,24 @@ try {
   mkdirSync(vault);
   writeFileSync(join(vault, "fixture.md"), randomUUID());
 
-  execFileSync("node_modules/.bin/wdio", ["run", "test/obsidian/wdio.conf.mjs"], {
+  execFileSync(process.execPath, ["node_modules/@wdio/cli/bin/wdio.js", "run", "test/obsidian/wdio.conf.mjs"], {
     stdio: "inherit",
     env: {
       PATH: process.env.PATH,
       DISPLAY: process.env.DISPLAY,
       XAUTHORITY: process.env.XAUTHORITY,
       HOME: home,
+      ...(process.platform === "win32" && {
+        USERPROFILE: home,
+        APPDATA: join(home, "AppData", "Roaming"),
+        LOCALAPPDATA: join(home, "AppData", "Local"),
+        SystemRoot: process.env.SystemRoot,
+        WINDIR: process.env.WINDIR,
+        ComSpec: process.env.ComSpec,
+        PATHEXT: process.env.PATHEXT,
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+      }),
       REAL_CLI: cli,
       COPILOT_HOME: join(home, "copilot"),
       OBSIDIAN_CACHE: join(homedir(), ".cache", "obsidian-smoke"),
@@ -42,5 +53,5 @@ try {
     },
   });
 } finally {
-  rmSync(home, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
