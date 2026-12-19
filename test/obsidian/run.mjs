@@ -1,10 +1,19 @@
-// From the repository root after npm run build: node test/obsidian/run.mjs
+// After npm run build: node test/obsidian/run.mjs [path/to/@github/copilot/npm-loader.js]
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import manifest from "../../manifest-beta.json" with { type: "json" };
+import sdk from "../../node_modules/@microsoft/copilot-sdk/package.json" with { type: "json" };
+
+const cli = process.argv[2] && resolve(process.argv[2]);
+if (cli) {
+  const pkg = JSON.parse(readFileSync(join(dirname(cli), "package.json"), "utf8"));
+  assert.equal(pkg.name, "@github/copilot");
+  assert.equal(pkg.version, sdk.copilotCliVersion);
+}
 
 const home = mkdtempSync(join(tmpdir(), "obsidian-smoke-"));
 try {
@@ -25,6 +34,7 @@ try {
       DISPLAY: process.env.DISPLAY,
       XAUTHORITY: process.env.XAUTHORITY,
       HOME: home,
+      REAL_CLI: cli,
       COPILOT_HOME: join(home, "copilot"),
       OBSIDIAN_CACHE: join(homedir(), ".cache", "obsidian-smoke"),
       FAKE_CLI_SCENARIO: "contract",

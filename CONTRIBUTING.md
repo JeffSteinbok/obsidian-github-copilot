@@ -42,6 +42,19 @@ The recorder forwards the CLI traffic and writes only allowlisted method names, 
 
 `npm run test:sdk` connects to a signed-in CLI and lists models. Use `npm run test:sdk -- --connectors` to check cloud connector diagnostics. Set `GCV_REQUIRE_FUSION=1` to require Fusion in its catalog. `npm run test:sdk -- --send` asks the model to read a synthetic note from a temporary vault and return its contents. This may use Copilot credits.
 
+## Obsidian smoke tests
+
+After `npm run build`, run `node test/obsidian/run.mjs` for the fake CLI scenarios. To also exercise the real SDK-pinned CLI, pass its npm loader as shown below. On Linux, prefix the last command with `xvfb-run -a` when running without a display.
+
+```bash
+version=$(node scripts/check-cli-handshake.mjs --pinned-version)
+prefix="$HOME/.local/share/copilot-$version"
+npm install --prefix "$prefix" --no-save "@github/copilot@$version"
+node test/obsidian/run.mjs "$prefix/node_modules/@github/copilot/npm-loader.js"
+```
+
+CI runs both sets of tests on macOS and Linux with the pinned and minimum supported Obsidian versions. The harness caches Obsidian in `~/.cache/obsidian-smoke` and stages the beta release files in a throwaway home with a synthetic vault. The real CLI test checks that the CLI is signed out before bypassing the plugin's sign-in check in the test instance. A local model requests a note through Vault chat and returns its contents as Markdown for the UI to render. No Copilot account is needed.
+
 ## Pull requests
 
 Describe the change and how you tested it, link related issues, and add focused tests for behavior changes. Run the checks above before submitting. Avoid including private vault contents, credentials, or personal paths in issues, logs, screenshots, and pull requests.

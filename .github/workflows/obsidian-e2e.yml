@@ -27,6 +27,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Install the CLI pinned by the SDK
+        shell: bash
+        run: |
+          version=$(node scripts/check-cli-handshake.mjs --pinned-version)
+          npm install --prefix "$RUNNER_TEMP/copilot" --no-save "@github/copilot@$version"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/obsidian-smoke
@@ -34,8 +39,9 @@ jobs:
       - name: Smoke test the beta release on pinned and minimum Obsidian
         shell: bash
         run: |
+          cli="$RUNNER_TEMP/copilot/node_modules/@github/copilot/npm-loader.js"
           if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a node test/obsidian/run.mjs
+            xvfb-run -a node test/obsidian/run.mjs "$cli"
           else
-            node test/obsidian/run.mjs
+            node test/obsidian/run.mjs "$cli"
           fi

@@ -66,22 +66,27 @@ export async function endpoint({ oauth }) {
 
     let body = "";
     for await (const chunk of req) body += chunk;
-    const { model, tools } = JSON.parse(body);
+    const { model, tools, messages } = JSON.parse(body);
     const names = tools?.map(tool => tool.function.name) ?? [];
     const turn = fixture.turn;
     let call;
+    let content = "Done";
     if (names.length && turn && !turn.tools) {
       turn.tools = names;
+      turn.prompt = messages.findLast(message => message.role === "user")?.content;
       if (names.includes(turn.name)) {
         call = {
           index: 0, id: turn.id, type: "function",
           function: { name: turn.name, arguments: JSON.stringify(turn.args) },
         };
       }
+    } else if (turn?.reply && names.length) {
+      const result = messages.find(message => message.role === "tool" && message.tool_call_id === turn.id);
+      if (result) content = turn.reply(result.content);
     }
 
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const delta = call ? { role: "assistant", tool_calls: [call] } : { role: "assistant", content: "Done" };
+    const delta = call ? { role: "assistant", tool_calls: [call] } : { role: "assistant", content };
     for (const choice of [{ delta, finish_reason: null }, { delta: {}, finish_reason: call ? "tool_calls" : "stop" }]) {
       const chunk = {
         id: "chatcmpl-test", object: "chat.completion.chunk", created: 1, model,
