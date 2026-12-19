@@ -28,6 +28,7 @@ export interface ConnectorDiagnostics {
   sessionAccount?: "selected" | "not selected";
   runtimeServers?: number;
   runtimeServerStates?: Partial<Record<ConnectorMcpStatus, number>>;
+  mcpPolicyBlocked?: boolean;
   mcpStatus?: "checked" | "error" | "not-checked";
   mcpServerStates?: Record<string, number>;
 }
@@ -35,6 +36,8 @@ export interface ConnectorDiagnostics {
 export interface SdkCommands {
   connect: [[SdkLaunch], { version: string; authenticated: boolean; login?: string; catalog: RawCatalog }];
   connectorDiagnostics: [[string?], ConnectorDiagnostics];
+  mcpSignInServers: [[string], string[]];
+  mcpLogin: [[string, string], string | null];
   connectorInitialization: [[string], ConnectorInitialization];
   open: [[SdkSessionOptions, ToolDefinition[], string?], string];
   send: [[string, string, ("immediate" | undefined)?], void];

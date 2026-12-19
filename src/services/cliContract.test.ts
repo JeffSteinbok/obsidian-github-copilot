@@ -377,6 +377,11 @@ it.each(connectorCases)("initializes and diagnoses $mode through the real SDK", 
   expect(await service.connectorDiagnostics()).toEqual(diagnostics);
 
   const calls = (await recordedEvents()).filter((method) => method.startsWith("session.connectors."));
+  if (mode === "connector-policy") {
+    expect(calls).toEqual(["session.connectors.getCapabilities", "session.connectors.getStatus"]);
+    expect(await recordedEvents()).not.toContain("session.mcp.list");
+    return;
+  }
   const startup = ["getCapabilities"];
   if (diagnostics.session === "enabled") startup.push("getAccount");
   if (diagnostics.catalog === "checked") startup.push("list");
@@ -384,7 +389,7 @@ it.each(connectorCases)("initializes and diagnoses $mode through the real SDK", 
   expect(calls).toEqual([...startup, "getCapabilities", "getStatus"].map((name) => "session.connectors." + name));
 });
 
-// Only the live MCP list exposes host policy. Diagnostics use listConfigured to avoid starting servers.
+// The metadata snapshot exposes the same policy without starting configured servers.
 it("returns the organization's third-party MCP block through the SDK", async () => {
   vi.stubEnv("FAKE_CLI_SCENARIO", "connector-policy");
   const { CopilotClient, RuntimeConnection } = createRequire(import.meta.url)("@microsoft/copilot-sdk") as typeof import("@microsoft/copilot-sdk");
@@ -398,6 +403,7 @@ it("returns the organization's third-party MCP block through the SDK", async () 
   try {
     await client.start();
     const session = await client.createSession({ permissions: { onRequest: () => ({ kind: "reject" }) } });
+    expect(await session.rpc.metadata.snapshot()).toMatchObject({ mcp3pEnabled: false });
     expect(await session.rpc.mcp.list()).toMatchObject({ host: { mcp3pEnabled: false } });
     await session.disconnect();
   } finally {
