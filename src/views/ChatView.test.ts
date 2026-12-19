@@ -18,11 +18,8 @@ it("mounts a connected chat in the view and removes its UI on close", async () =
     app: new App(), store, service, settings: () => DEFAULT_SETTINGS,
   } as unknown as PluginContextValue;
   const view = new ChatView({} as WorkspaceLeaf, context);
-  const container = Object.assign(document.createElement("div"), {
-    empty(this: HTMLElement) { this.replaceChildren(); },
-    addClass(this: HTMLElement, name: string) { this.classList.add(name); },
-  });
-  view.containerEl.append(document.createElement("div"), container);
+  const container = view.contentEl;
+  view.containerEl.prepend(document.createElement("div"), document.createElement("div"));
   document.body.append(view.containerEl);
   container.textContent = "Old content";
 

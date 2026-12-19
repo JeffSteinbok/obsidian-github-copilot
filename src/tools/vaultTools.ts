@@ -1,4 +1,4 @@
-import { FileSystemAdapter, normalizePath, TExternalFile, TFile, TFolder, type App } from "obsidian";
+import { FileSystemAdapter, MarkdownView, normalizePath, TExternalFile, TFile, TFolder, type App } from "obsidian";
 import { lstat } from "node:fs/promises";
 import type { ToolDefinition } from "../services/sdkProtocol";
 
@@ -104,6 +104,30 @@ async function ensureFolder(app: App, filePath: string): Promise<void> {
 
 function truncate(text: string): string {
   return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n\n…[truncated ${text.length - MAX_READ_CHARS} characters]` : text;
+}
+
+async function updateNote(app: App, file: TFile, update: (text: string) => string): Promise<void> {
+  const view = app.workspace.getLeavesOfType("markdown")
+    .map((leaf) => leaf.view)
+    .find((candidate): candidate is MarkdownView =>
+      candidate instanceof MarkdownView && candidate.file?.path === file.path && candidate.getMode() === "source");
+  if (!view) {
+    await app.vault.process(file, update);
+    return;
+  }
+  const editor = view.editor;
+  const previous = editor.getValue();
+  const next = update(previous);
+  if (previous === next) return;
+  let start = 0;
+  while (start < previous.length && start < next.length && previous[start] === next[start]) start++;
+  let end = previous.length;
+  let nextEnd = next.length;
+  while (end > start && nextEnd > start && previous[end - 1] === next[nextEnd - 1]) {
+    end--;
+    nextEnd--;
+  }
+  editor.replaceRange(next.slice(start, nextEnd), editor.offsetToPos(start), editor.offsetToPos(end));
 }
 
 type RankedNote = { path: string; score: number };
@@ -316,7 +340,7 @@ export function createVaultTools(app: App, fs?: VaultFs) {
         if (!find || args.content !== undefined) throw new Error("Provide either a non-empty find and replace, or full content.");
         const normalizedFind = normalizeReplacementText(find);
         let previous = "";
-        await app.vault.process(file, (text) => {
+        await updateNote(app, file, (text) => {
           const normalizedNote = normalizeReplacementText(text);
           const position = text.indexOf(find);
           if (normalizedFind === normalizedNote ||
@@ -331,7 +355,8 @@ export function createVaultTools(app: App, fs?: VaultFs) {
         return `Edited ${file.path}\n\nPrevious content:\n${truncate(previous)}`;
       }
       if (typeof args.content !== "string") throw new Error("Provide find/replace or content.");
-      await app.vault.modify(file, args.content);
+      const content = args.content;
+      await updateNote(app, file, () => content);
       return `Replaced content of ${file.path}`;
     },
   });
@@ -354,7 +379,7 @@ export function createVaultTools(app: App, fs?: VaultFs) {
       const existing = app.vault.getAbstractFileByPath(path);
       if (existing instanceof TExternalFile) throw new Error("Only vault notes can be edited.");
       if (existing instanceof TFile) {
-        await app.vault.process(existing, (text) =>
+        await updateNote(app, existing, (text) =>
           (text.endsWith("\n") || !text ? text : `${text}\n`) + content);
         return `Appended to ${path}`;
       }
