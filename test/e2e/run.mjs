@@ -6,7 +6,8 @@ import { join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { endpoint } from "./endpoint.mjs";
-import { loadPlugin, configureBridge } from "./plugin.mjs";
+import { configureBridge } from "./bridge.cjs";
+import { loadPlugin } from "./plugin.mjs";
 
 const cliPath = resolve(process.argv[2]);
 const sdk = new URL("../../node_modules/@microsoft/copilot-sdk/package.json", import.meta.url);
