@@ -10,6 +10,14 @@ const VERSION_FILES = new Set([
   "versions.json",
 ]);
 
+export function isDocsOnly(files) {
+  return Array.isArray(files) && files.length > 0 && files.every((file) =>
+    typeof file === "string" &&
+    (["README.md", "CONTRIBUTING.md"].includes(file) ||
+      /^docs\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.md$/.test(file))
+  );
+}
+
 function withoutVersion(file, text) {
   const data = JSON.parse(text);
   if (file === "package-lock.json") {
@@ -57,18 +65,24 @@ function git(...args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [base = "origin/main"] = process.argv.slice(2);
-  const files = git("diff", "--name-only", `${base}...HEAD`).split("\n").filter(Boolean);
-  const mergeBase = git("merge-base", base, "HEAD").trim();
+  const [base = "origin/main", head = "HEAD", range = "merge-base"] = process.argv.slice(2);
+  if (!["merge-base", "direct"].includes(range)) throw new Error("Unknown diff range");
+  const mergeBase = range === "merge-base" ? git("merge-base", base, head).trim() : base;
+  // Disable rename detection so both the old and new paths must be allowlisted.
+  const raw = git("diff", "--no-renames", "--name-only", "-z", mergeBase, head, "--");
+  if (raw && !raw.endsWith("\0")) throw new Error("Malformed git diff output");
+  const files = raw ? raw.slice(0, -1).split("\0") : [];
   const show = (side, file) => {
     try {
-      return git("show", `${side === "base" ? mergeBase : "HEAD"}:${file}`);
+      return git("show", `${side === "base" ? mergeBase : head}:${file}`);
     } catch {
       return null;
     }
   };
   const versionOnly = isVersionOnly(files, show);
+  const docsOnly = isDocsOnly(files);
   console.log(`changed files: ${files.join(", ") || "(none)"}`);
   console.log(`version-only: ${versionOnly}`);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version_only=${versionOnly}\n`);
+  console.log(`docs-only: ${docsOnly}`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version_only=${versionOnly}\ndocs_only=${docsOnly}\n`);
 }

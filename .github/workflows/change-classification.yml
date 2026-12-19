@@ -1,0 +1,56 @@
+name: Classify changes
+
+on:
+  workflow_call:
+    outputs:
+      version_only:
+        value: ${{ jobs.changes.outputs.version_only }}
+      docs_only:
+        value: ${{ jobs.changes.outputs.docs_only }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      version_only: ${{ steps.result.outputs.version_only }}
+      docs_only: ${{ steps.result.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '^24.15.0'
+      - run: node --test scripts/classify-changes.test.mjs
+      - name: Classify the complete change
+        id: result
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+            node scripts/classify-changes.mjs "$BASE_SHA" "$HEAD_SHA" merge-base
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Main always runs full verification, including on an unknown push range.
+            if [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ && "$BEFORE_SHA" != 0000000000000000000000000000000000000000 && "$AFTER_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+               git cat-file -e "$BEFORE_SHA^{commit}" && git cat-file -e "$AFTER_SHA^{commit}"; then
+              node scripts/classify-changes.mjs "$BEFORE_SHA" "$AFTER_SHA" direct
+            fi
+            echo "version_only=false" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            git fetch --no-tags origin main
+            node scripts/classify-changes.mjs origin/main HEAD merge-base
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "version_only=false" >> "$GITHUB_OUTPUT"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
