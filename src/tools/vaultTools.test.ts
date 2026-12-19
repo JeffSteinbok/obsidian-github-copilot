@@ -1,7 +1,7 @@
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { App, FileSystemAdapter, TExternalFile, TFile, TFolder } from "../__mocks__/obsidian";
+import { App, FileSystemAdapter, MarkdownView, TExternalFile, TFile, TFolder } from "../__mocks__/obsidian";
 import { createVaultTools, safeVaultPath, searchVault } from "./vaultTools";
 
 describe("safeVaultPath", () => {
@@ -35,7 +35,7 @@ describe("vault_edit_note", () => {
     app.vault.process.mockImplementation(async (_f: TFile, fn: (t: string) => string) => (result = fn(result)));
     app.vault.modify.mockImplementation(async (_file: TFile, content: string) => { result = content; });
     const edit = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_edit_note")!;
-    return { edit, get: () => result };
+    return { app, edit, get: () => result };
   };
 
   it("replaces a unique passage", async () => {
@@ -43,6 +43,58 @@ describe("vault_edit_note", () => {
     await expect(edit.handler({ path: "a.md", find: "two", replace: "2" }))
       .resolves.toBe("Edited a.md\n\nPrevious content:\none two three");
     expect(get()).toBe("one 2 three");
+  });
+
+  describe("open note edits", () => {
+    it("uses a minimal editor range for passage edits, appends, and full replacements", async () => {
+      const app = new App();
+      const file = new TFile("a.md");
+      app.vault.getFileByPath.mockReturnValue(file);
+      app.vault.getAbstractFileByPath.mockReturnValue(file);
+      let text = "one two three";
+      const selection = { anchor: 2, head: 2 };
+      const folds = [0];
+      const editor = {
+        getValue: () => text,
+        offsetToPos: (offset: number) => ({ line: 0, ch: offset }),
+        replaceRange: vi.fn((replacement: string, from: { ch: number }, to: { ch: number }) => {
+          text = text.slice(0, from.ch) + replacement + text.slice(to.ch);
+        }),
+        selection, folds,
+      };
+      const view = new MarkdownView();
+      view.file = file;
+      view.editor = editor as unknown as import("obsidian").Editor;
+      app.workspace.getLeavesOfType.mockReturnValue([{ view }]);
+      const tools = createVaultTools(app as unknown as import("obsidian").App);
+      const edit = tools.find((tool) => tool.name === "vault_edit_note")!;
+      const append = tools.find((tool) => tool.name === "vault_append_note")!;
+
+      await expect(edit.handler({ path: "a.md", find: text, replace: "new" }))
+        .rejects.toThrow(/Full replacements require approval/);
+      expect(editor.replaceRange).not.toHaveBeenCalled();
+      await edit.handler({ path: "a.md", find: "two", replace: "2" });
+      expect(editor.replaceRange).toHaveBeenLastCalledWith("2", { line: 0, ch: 4 }, { line: 0, ch: 7 });
+      await append.handler({ path: "a.md", content: "four" });
+      expect(editor.replaceRange).toHaveBeenLastCalledWith("\nfour", { line: 0, ch: 11 }, { line: 0, ch: 11 });
+      await edit.handler({ path: "a.md", content: "one 2 THREE\nfour" });
+      expect(editor.replaceRange).toHaveBeenLastCalledWith("THREE", { line: 0, ch: 6 }, { line: 0, ch: 11 });
+      expect(text).toBe("one 2 THREE\nfour");
+      expect(editor.selection).toBe(selection);
+      expect(editor.folds).toBe(folds);
+      expect(app.vault.process).not.toHaveBeenCalled();
+      expect(app.vault.modify).not.toHaveBeenCalled();
+    });
+
+    it("uses atomic vault processing for a background replacement", async () => {
+      const app = new App();
+      app.vault.getFileByPath.mockReturnValue(new TFile("a.md"));
+      app.vault.process.mockImplementation(async (_file: TFile, update: (text: string) => string) => update("original"));
+      const edit = createVaultTools(app as unknown as import("obsidian").App).find((tool) => tool.name === "vault_edit_note")!;
+      await edit.handler({ path: "a.md", content: "replacement" });
+      await expect(app.vault.process.mock.results[0].value).resolves.toBe("replacement");
+      expect(app.vault.modify).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

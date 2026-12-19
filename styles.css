@@ -657,7 +657,6 @@
 }
 .gcv-option.is-selected {
   border-color: var(--interactive-accent);
-  background: var(--background-modifier-hover);
   background: color-mix(in srgb, var(--interactive-accent) 15%, var(--background-secondary));
 }
 .gcv-option:focus-visible {

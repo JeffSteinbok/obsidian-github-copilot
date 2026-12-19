@@ -7,7 +7,7 @@ import { GITHUB_ICON } from "../icons";
 import { pathFailure } from "../services/errors";
 import { docsUrl } from "../services/docs";
 import { resolveCliPath, resolveNodePath, type PathResolution } from "../services/cliPath";
-import { LOG_LEVELS, logDirectory } from "../services/logger";
+import { LOG_LEVELS } from "../services/logger";
 import { FALLBACK_MODEL_OPTIONS, labelFor } from "../services/models";
 import type { ChatState } from "../store/chatStore";
 import type { ConnectorDiagnostics } from "../services/sdkProtocol";
@@ -207,7 +207,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           },
           {
             name: "Diagnostic log level",
-            desc: `Local only: ${logDirectory()}. Two files, up to 1 MiB each. Prompts, note content and credentials are not logged.`,
+            desc: "Keeps sanitized diagnostics in memory and shows errors in Obsidian's developer console. Debug also shows other events in the console; Off disables diagnostics.",
             render: (setting) => {
               setting.addDropdown((dropdown) => {
                 for (const level of LOG_LEVELS) dropdown.addOption(level, level.charAt(0).toUpperCase() + level.slice(1));

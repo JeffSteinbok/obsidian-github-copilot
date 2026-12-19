@@ -100,9 +100,16 @@ export class Component {
 }
 export class ItemView extends Component {
   containerEl = document.createElement("div");
+  contentEl = document.createElement("div");
   constructor(public leaf: unknown) {
     super();
+    this.containerEl.append(this.contentEl);
   }
+}
+export class MarkdownView {
+  file?: TFile;
+  editor!: import("obsidian").Editor;
+  getMode(): "source" | "preview" { return "source"; }
 }
 export class Plugin extends Component {}
 export class PluginSettingTab {
@@ -127,6 +134,7 @@ export class App {
   };
   workspace = {
     getActiveFile: vi.fn<() => TFile | null>(() => null),
+    getLeavesOfType: vi.fn<(_type: string) => Array<{ view: unknown }>>(() => []),
     openLinkText: vi.fn(),
     on: vi.fn((_name: string, _callback: (file: TFile | null) => void) => {
       const ref = { off: () => this.workspace.offref(ref) };
