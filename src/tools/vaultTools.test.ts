@@ -14,6 +14,16 @@ describe("safeVaultPath", () => {
   it("excludes custom vault configuration directories", () => {
     expect(() => safeVaultPath("Settings/note.md", "settings")).toThrow();
   });
+  it.skipIf(process.platform !== "win32").each(["CON", "nul.md", "COM1", "folder/lpt9.txt", "COM¹.md", "aux/note.md"])(
+    "rejects the Windows reserved name %s", (path) => {
+      expect(() => safeVaultPath(path, ".obsidian")).toThrow(/off limits/);
+    },
+  );
+  it.skipIf(process.platform !== "win32").each(["CONSOLE.md", "COM10.md", "folder/nulled.md"])(
+    "allows the non-reserved Windows name %s", (path) => {
+      expect(safeVaultPath(path, ".obsidian")).toBe(path);
+    },
+  );
 });
 
 describe("vault_edit_note", () => {
@@ -260,6 +270,36 @@ describe("vault_search", () => {
 });
 
 describe("vault path safety", () => {
+  it.skipIf(process.platform !== "win32")("rejects reads, edits and search through a real Windows junction", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "gcv-vault-junction-"));
+    try {
+      const vault = join(directory, "vault");
+      const outside = join(directory, "outside");
+      await mkdir(vault);
+      await mkdir(outside);
+      await writeFile(join(outside, "alpha.md"), "private alpha");
+      await symlink(outside, join(vault, "linked"), "junction");
+
+      const app = new App();
+      app.vault.adapter = new FileSystemAdapter(vault);
+      app.vault.getFileByPath.mockReturnValue(new TFile("linked/alpha.md"));
+      app.vault.getMarkdownFiles.mockReturnValue([new TFile("linked/alpha.md")]);
+      const tools = createVaultTools(app as unknown as import("obsidian").App);
+      const read = tools.find((tool) => tool.name === "vault_read_note")!;
+      const edit = tools.find((tool) => tool.name === "vault_edit_note")!;
+      const search = tools.find((tool) => tool.name === "vault_search")!;
+
+      await expect(read.handler({ path: "linked/alpha.md" })).rejects.toThrow(/Linked or special files/);
+      await expect(edit.handler({ path: "linked/alpha.md", content: "changed" })).rejects.toThrow(/Linked or special files/);
+      expect(await search.handler({ query: "alpha" })).toContain("No notes match");
+      expect(app.vault.cachedRead).not.toHaveBeenCalled();
+      expect(app.vault.process).not.toHaveBeenCalled();
+      expect(await readFile(join(outside, "alpha.md"), "utf8")).toBe("private alpha");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === "win32")("refuses to edit a symlinked note", async () => {
     const directory = await mkdtemp(join(tmpdir(), "gcv-vault-test-"));
     try {
