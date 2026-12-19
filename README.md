@@ -79,7 +79,7 @@ Copy buttons use the browser clipboard API; the plugin does not load Electron's 
 See the [troubleshooting guide](docs/troubleshooting.md) or [report a bug](https://github.com/JeffSteinbok/obsidian-github-copilot/issues/new/choose).
 
 <!-- Keep existing in-app and external README anchors linked to their topics. -->
-<a id="troubleshooting"></a>
+<a id="troubleshooting"></a>[Full guide](docs/troubleshooting.md#troubleshooting) ·
 <a id="mcp-and-cloud-connector-status"></a>[Connection status](docs/troubleshooting.md#mcp-and-cloud-connector-status) ·
 <a id="sign-in-to-an-mcp-server"></a>[MCP sign-in](docs/troubleshooting.md#sign-in-to-an-mcp-server) ·
 <a id="diagnostic-logs"></a>[Diagnostics](docs/troubleshooting.md#diagnostic-logs) ·

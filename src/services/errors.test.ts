@@ -113,12 +113,30 @@ it.each(["spawn", "handshake"] as ErrorPhase[])("classifies an early module fail
   expect(classifyError(failure, "connection").message).not.toContain("/private");
 });
 
-it("links every declared anchor to an existing README heading", () => {
+const headingAnchors = (markdown: string) => [...markdown.matchAll(/^#{1,6} (.+)$/gm)]
+  .map(([, heading]) => heading.toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-"));
+
+const guideLinks = (markdown: string) => [...markdown.matchAll(
+  /^<a id="([a-z0-9-]+)"><\/a>\[[^\]\n]+\]\(docs\/troubleshooting\.md#([a-z0-9-]+)\)/gm,
+)].map(([, anchor, target]) => ({ anchor, target }));
+
+it("recognizes linked explicit anchors without accepting unlinked or malformed anchors", () => {
+  expect(headingAnchors("## Requirements")).toContain("requirements");
+  expect(guideLinks([
+    '<a id="cli"></a>[CLI](docs/troubleshooting.md#copilot-cli-not-found)',
+    '<a id="unlinked"></a>',
+    '<a name="wrong"></a>[Wrong](docs/troubleshooting.md#wrong)',
+  ].join("\n"))).toEqual([{ anchor: "cli", target: "copilot-cli-not-found" }]);
+});
+
+it("links every declared anchor to a README heading or a linked guide section", () => {
   const readme = readFileSync("README.md", "utf8");
-  const anchors = [...readme.matchAll(/^#{1,6} (.+)$/gm)]
-    .map(([, heading]) => heading.toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-"));
+  const headings = headingAnchors(readme);
+  const links = guideLinks(readme);
+  const guideHeadings = headingAnchors(readFileSync("docs/troubleshooting.md", "utf8"));
+  for (const { target } of links) expect(guideHeadings).toContain(target);
   for (const [name, anchor] of Object.entries(DOCS)) {
-    expect(anchors).toContain(anchor);
+    expect([...headings, ...links.map((link) => link.anchor)]).toContain(anchor);
     expect(docsUrl(name as keyof typeof DOCS)).toMatch(new RegExp(`#${anchor}$`));
   }
 });
