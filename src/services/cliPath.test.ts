@@ -48,7 +48,7 @@ it.skipIf(process.platform !== "win32")("discovers Node in Windows Program Files
   await mkdir(join(programFilesX86, "nodejs"), { recursive: true });
   await writeFile(first, "");
   await writeFile(second, "");
-  const statSync = fs.statSync;
+  const { statSync } = await vi.importActual<typeof import("fs")>("fs");
   const stat = vi.spyOn(fs, "statSync").mockImplementation((file) => {
     if (file === first || file === second) return statSync(file);
     throw Object.assign(new Error("Missing file"), { code: "ENOENT" });
