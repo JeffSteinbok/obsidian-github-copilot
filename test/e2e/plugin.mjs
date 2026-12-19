@@ -61,7 +61,7 @@ export function loadPlugin(vault) {
         return fs.promises.readFile(adapter.getFullPath(file.path), "utf8");
       },
     },
-    workspace: { getActiveFile: () => null },
+    workspace: { getActiveFile: () => null, getLeavesOfType: () => [] },
     metadataCache: { getFileCache: () => null },
   };
   const plugin = new Plugin(app, { id: "github-copilot-vault" });

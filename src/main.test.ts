@@ -1,6 +1,18 @@
-import type { App, PluginManifest, Workspace } from "obsidian";
+import { Notice, type App, type PluginManifest, type Workspace } from "obsidian";
+import userEvent from "@testing-library/user-event";
 import GitHubCopilotVaultPlugin, { ensureChatLeaf } from "./main";
 import { VIEW_TYPE_COPILOT_VAULT } from "./types/settings";
+
+vi.mock("obsidian", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./__mocks__/obsidian")>(),
+  Notice: vi.fn(function () {}),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.mocked(Notice).mockClear();
+});
 
 function setup(data: object | null, local: object | null = null, previousLocal: object | null = null) {
   const app = {
@@ -101,6 +113,64 @@ it("captures the selection and waits for startup before sending it", async () =>
   startup.resolve();
   await sending;
   expect(send).toHaveBeenCalledWith("Explain this passage:\n\nFirst selection");
+});
+
+it("copies only sanitized recent diagnostics and clears them when logging is turned off", async () => {
+  userEvent.setup();
+  vi.stubGlobal("activeDocument", document);
+  const { plugin } = setup(null);
+  await plugin.onload();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  plugin["logger"].log("info", "connection.ready", {
+    modelCount: 2, path: "/private/note.md", prompt: "private prompt", authType: "private-token",
+  });
+  const command = plugin.addCommand.mock.calls.find(([item]) => item.id === "copy-recent-diagnostics")![0];
+  await command.callback();
+  const copied = writeText.mock.calls[0][0];
+  expect(JSON.parse(copied)).toMatchObject({ event: "connection.ready", modelCount: 2 });
+  expect(copied).not.toMatch(/private|path|prompt|authType/);
+  await plugin.updateSettings({ logLevel: "off" });
+  await plugin.updateSettings({ logLevel: "info" });
+  await command.callback();
+  expect(writeText).toHaveBeenCalledOnce();
+  vi.restoreAllMocks();
+});
+
+it("does not copy when diagnostics are off and handles clipboard failure", async () => {
+  userEvent.setup();
+  vi.stubGlobal("activeDocument", document);
+  const { plugin } = setup(null);
+  await plugin.onload();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const command = plugin.addCommand.mock.calls.find(([item]) => item.id === "copy-recent-diagnostics")![0];
+  await plugin.updateSettings({ logLevel: "off" });
+  await command.callback();
+  expect(writeText).not.toHaveBeenCalled();
+  expect(Notice).toHaveBeenCalledWith("Diagnostic logging is off");
+  await plugin.updateSettings({ logLevel: "info" });
+  plugin["logger"].log("info", "connection.ready");
+  await expect(command.callback()).resolves.toBeUndefined();
+  expect(writeText).toHaveBeenCalledOnce();
+  expect(Notice).toHaveBeenCalledWith("Could not copy recent Copilot diagnostics");
+  vi.restoreAllMocks();
+});
+
+it("opens the plugin settings when supported and otherwise explains how to find them", async () => {
+  const { app, plugin } = setup(null);
+  await plugin.onload();
+  const setting = { open: vi.fn(), openTabById: vi.fn() };
+  Object.assign(app, { setting });
+  plugin["openSettings"]();
+  expect(setting.open).toHaveBeenCalledOnce();
+  expect(setting.openTabById).toHaveBeenCalledWith(plugin.manifest.id);
+  setting.openTabById.mockImplementation(() => { throw new Error("unavailable"); });
+  plugin["openSettings"]();
+  expect(Notice).toHaveBeenCalledWith("Open Settings and select GitHub Copilot Vault Agent.");
+  Object.assign(app, { setting: {} });
+  plugin["openSettings"]();
+  expect(Notice).toHaveBeenCalledWith("Open Settings and select GitHub Copilot Vault Agent.");
 });
 
 it("reveals an existing chat leaf or configures a new one before revealing it", async () => {

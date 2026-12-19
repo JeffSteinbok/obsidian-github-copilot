@@ -24,7 +24,7 @@ export class ChatView extends ItemView {
   }
 
   async onOpen(): Promise<void> {
-    const container = this.containerEl.children[1] as HTMLElement;
+    const container = this.contentEl;
     container.empty();
     container.addClass("gcv-root");
     this.panel = this.addChild(new ChatPanel(container, this.ctx));

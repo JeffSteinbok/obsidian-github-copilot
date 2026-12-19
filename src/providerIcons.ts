@@ -1,4 +1,4 @@
-/* Provider marks from Lobe Icons: https://github.com/lobehub/lobe-icons
+/*! Provider marks from Lobe Icons: https://github.com/lobehub/lobe-icons
  * MIT License
  *
  * Copyright (c) 2023 LobeHub

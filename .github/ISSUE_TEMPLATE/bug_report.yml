@@ -69,5 +69,8 @@ body:
     id: logs
     attributes:
       label: Relevant diagnostic logs
-      description: Optional. Enable diagnostic logging in Settings → GitHub Copilot Vault Agent and copy relevant entries from the local log folder shown there. Redact personal paths and never include prompts, note content, tokens, or credentials.
+      description: >-
+        Optional. Run “GitHub Copilot Vault Agent: Copy recent diagnostics” from the command palette,
+        or inspect Obsidian's developer console. Set Diagnostic log level to Debug in settings for more
+        detail. Review entries before sharing; never include prompts, note content, paths, tokens, or credentials.
       render: text
