@@ -55,24 +55,24 @@ Click the Copilot ribbon icon or run **GitHub Copilot Vault Agent: Open chat** f
 
 - **Choose a model.** Use Auto or choose an available model, including Fusion Standard, High or Max if your plan allows.
 - **Work with notes.** Search by title, heading, tag, alias or content. Ask Copilot to create, edit or append to Markdown notes, or count characters without shell access. Counts distinguish Unicode code points from UTF-16 code units.
-- **Follow a reply.** Expand the step count to inspect reasoning and tool calls. Send a follow-up while Copilot works to steer it in Vault mode. Copy a reply, follow wikilinks or insert the response into a note.
+- **Follow a reply.** Expand the step count to inspect reasoning and tool calls. The list collapses when the reply finishes. Send a follow-up while Copilot works to steer it in Vault mode. Copy a reply, follow wikilinks or insert the response into a note.
 
 ### Optional connections and modes
 
 - **MCP servers.** In plugin settings, turn on **Use my Copilot configuration** to discover servers from `~/.copilot`. The plugin reads Copilot CLI configuration, not VS Code’s MCP configuration.
 - **GitHub cloud connectors (preview).** In Vault mode, also enable **GitHub cloud connectors** and start a new chat. Services already connected through GitHub use the usual approval prompts. Availability depends on your account, runtime and organization policy.
-- **Agent mode (preview).** Enable this in settings to use the CLI’s ACP interface. [Review its broader access](#privacy) first. The agent manages authentication separately and supplies the model list after your first message. Follow-ups queue until the current reply finishes. **Stop** cancels queued follow-ups.
+- **Agent mode (preview).** Enable this in settings to use the CLI’s ACP interface. [Review its broader access](#privacy) first. The agent manages authentication separately and supplies the model list after your first message. Fusion appears only if the agent offers it. Follow-ups queue until the current reply finishes. **Stop** cancels queued follow-ups.
 
 ### Sign in to an MCP server
 
-Version 0.2.1 does not include in-app MCP sign-in. Follow these steps in builds with MCP OAuth support.
+These steps require a plugin build with **Sign in to MCP** and a Copilot CLI that supports MCP OAuth.
 
 1. In Vault mode enable **Use my Copilot configuration**. Send a message and wait for the response to finish.
 2. Select **Check MCP and connectors** in Settings. If a server reports `needs-auth`, choose **Sign in to MCP** to list eligible servers. Only enabled, user-configured servers reported by the active chat are eligible. The CLI must confirm that policy allows third-party MCP.
 3. Choose a server you trust. This starts OAuth discovery and may register a client with the provider. Verify the displayed HTTPS origin before choosing **Open in browser**. Complete sign-in, then check MCP and connectors again to verify the server is connected.
 4. To stop an attempt, select **Cancel sign-in and reconnect** or reconnect Copilot from Settings. This stops the CLI, including any active turn and pending sign-ins. Closing the browser alone may leave the CLI waiting until its timeout.
 
-The Copilot CLI handles PKCE, the local loopback callback and token exchange. Vault mode requests in-memory token storage for the session. Reconnecting may require signing in again. The plugin does not save credentials or include the authorization URL in diagnostics. This flow requires a CLI with MCP OAuth support and an HTTPS authorization endpoint. It excludes workspace, plugin and managed servers.
+The Copilot CLI handles PKCE, the local loopback callback and token exchange. Vault mode requests in-memory token storage for the session. Reconnecting may require signing in again. The plugin does not save credentials or include the authorization URL in diagnostics. This flow requires an HTTPS authorization endpoint. It excludes workspace, plugin and managed servers.
 
 ## Troubleshooting
 
@@ -89,7 +89,11 @@ For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Ag
 
 ### Copilot CLI not found
 
-Desktop apps can inherit a different PATH from your terminal. Set the full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. CLI and Node.js path overrides are device-specific. On Windows, choose `copilot.exe` or the CLI’s `.js` entry. The `.cmd` and `.ps1` shims cannot be started directly.
+If you haven’t installed the CLI, follow [Requirements](#requirements) to install it and sign in.
+
+The plugin checks PATH and common installation folders. If `copilot` works in your terminal but Obsidian can’t find it, the two apps may have different PATH settings. Set the full executable path under **Settings → GitHub Copilot Vault Agent → Copilot CLI path** and click **Reconnect**. On Windows, choose `copilot.exe` or the CLI’s `.js` entry. The `.cmd` and `.ps1` shims cannot be started directly.
+
+CLI and Node.js path overrides apply only to the current device. After an upgrade, other devices use auto-detection until you set an override on each one.
 
 ### CLI version not supported
 
