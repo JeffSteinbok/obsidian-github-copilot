@@ -187,6 +187,9 @@ function serve() {
         };
       case "session.create":
       case "session.resume":
+        if (params.filesystem?.trustWorkingDirectory !== undefined) {
+          log(`trust ${params.filesystem.trustWorkingDirectory}`);
+        }
         if (params.model === "gpt-does-not-exist") {
           throw new rpc.ResponseError(-32603, 'session construction failed: Model "gpt-does-not-exist" is not available.');
         }

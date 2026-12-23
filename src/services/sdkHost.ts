@@ -1,6 +1,7 @@
 import { setTimeout, clearTimeout, setInterval, clearInterval } from "node:timers";
+import { isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import type { ConnectorMcpStatus, CopilotClient, CopilotSession, PermissionRequestResult } from "@microsoft/copilot-sdk";
+import type { ConnectorMcpStatus, CopilotClient, CopilotSession, PermissionRequestResult, SessionOptionsBase } from "@microsoft/copilot-sdk";
 import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { execFile } from "node:child_process";
 import { failure, safeVersion, serializeError, type ErrorPhase } from "./errors";
@@ -312,7 +313,7 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
         let sessionId: string | undefined;
         const disabledServers = options.enableConfigDiscovery
           ? [] : Object.keys((await client.rpc.mcp.config.list()).servers);
-        const config: Parameters<CopilotClient["createSession"]>[0] = {
+        const config: SessionOptionsBase = {
           ...options,
           mcp: { disabledServers, oauthTokenStorage: "in-memory" },
           ...(managedConnectors && options.enableConfigDiscovery
@@ -337,7 +338,13 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             if (sessionId && sessions.has(sessionId)) send({ kind: "event", sessionId, event });
           } },
         };
-        const session = resumeId ? await client.resumeSession(resumeId, config) : await client.createSession(config);
+        const session = resumeId
+          ? await client.resumeSession(resumeId, {
+            ...config,
+            filesystem: options.workingDirectory && isAbsolute(options.workingDirectory)
+              ? { trustWorkingDirectory: "session" } : undefined,
+          })
+          : await client.createSession(config);
         if (fusionTier && options.model) {
           try {
             await session.setModel(options.model, { fusionTier });
