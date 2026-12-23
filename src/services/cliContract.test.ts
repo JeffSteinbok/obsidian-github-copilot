@@ -92,8 +92,9 @@ async function recordedEvents() {
   return (await entries()).map(({ event }) => event);
 }
 
-it("drives the real SDK host through create, model switch, send, abort, detach and resume", async () => {
+it.each(["absolute", "relative", "missing"])("limits directory trust to resume with an absolute vault path (%s)", async (path) => {
   vi.stubEnv("FAKE_CLI_SCENARIO", "hang");
+  const options = { workingDirectory: path === "absolute" ? directory : path === "relative" ? "vault" : undefined };
   const script = join(directory, "host.cjs");
   await writeFile(script, hostScript);
   const child = spawn(process.execPath, [script], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
@@ -101,7 +102,7 @@ it("drives the real SDK host through create, model switch, send, abort, detach a
   try {
     await host.ready;
     await expect(host.call("connect", { cliPath })).resolves.toMatchObject({ version: "9.9.9-fake", authenticated: true });
-    const session = await host.call("open", {}, []);
+    const session = await host.call("open", options, []);
     await host.call("model", session, "auto", "standard");
     await host.call("send", session, "Hello");
     await vi.waitFor(() => expect(host.events).toContainEqual(expect.objectContaining({
@@ -109,7 +110,7 @@ it("drives the real SDK host through create, model switch, send, abort, detach a
     })));
     await host.call("abort", session);
     await host.call("close", session);
-    await expect(host.call("open", {}, [], session)).resolves.toBe(session);
+    await expect(host.call("open", options, [], session)).resolves.toBe(session);
     await host.call("close", session);
     await host.call("stop");
   } finally {
@@ -121,7 +122,8 @@ it("drives the real SDK host through create, model switch, send, abort, detach a
   );
   expect(methods.filter((entry) => !/^(start |args |model )/.test(entry))).toEqual([
     "connect", "status.get", "auth.getStatus", "models.list", "mcp.config.list", "session.create", "session.model.switchTo",
-    "session.send", "session.abort", "session.detach", "mcp.config.list", "session.resume", "session.detach", "runtime.shutdown",
+    "session.send", "session.abort", "session.detach", "mcp.config.list", "session.resume",
+    ...(path === "absolute" ? ["trust session"] : []), "session.detach", "runtime.shutdown",
   ]);
 });
 
