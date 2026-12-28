@@ -2,7 +2,11 @@
 
 ## MCP and cloud connector status
 
-For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors**. The snapshot reports authentication type, account-match and connected-connector counts, and the active chat's connector availability, MCP server states, and tool allowlist. Send a message first to check an active chat. This read-only check does not start servers or expose account IDs, credentials, or server names. A server without a live observation may show `unobserved`. Pending and unobserved servers may still connect. If the CLI reports an organization policy block, contact your administrator. Copy connection status omits the displayed sign-in name.
+For MCP or cloud connector problems, open **Settings → GitHub Copilot Vault Agent** and select **Check MCP and connectors** under **Connection status**. Without an active chat, expand **User-configured MCP servers** to see what the CLI reports from your user configuration. These servers are marked `unobserved`: the check hasn't verified if they are enabled or loaded in a chat.
+
+Send a message in Vault mode and run the check again to see the chat's effective **Configured MCP servers** and **Cloud runtime servers**, including their states and the configured source when available. A service can be connected to your account without being loaded in the chat.
+
+The check is read-only and does not start servers. A server without a live observation may show `unobserved`; pending and unobserved servers may still connect. If the CLI reports an organization policy block, contact your administrator. Names are shown only in Settings; **Copy connection status**, copied diagnostics, and bug reports do not include them or any connection configuration. **Copy connection status** also omits the displayed sign-in name.
 
 ## Sign in to an MCP server
 

@@ -166,11 +166,14 @@ it("reports connector diagnostics for the active chat without logging identifier
       authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
       catalog: "checked", connectedCount: 1, session: "enabled", sessionStatus: "checked",
       sessionAccount: "selected", runtimeServers: 1, runtimeServerStates: { connected: 1 },
+      cloudServers: [{ name: "private-connector", state: "connected" }],
+      mcpServers: [{ name: "private-server", state: "disabled", source: "user" }],
     };
   });
   expect(await service.connectorDiagnostics()).toMatchObject({ connectedCount: 1 });
   expect(bridge.call).toHaveBeenCalledWith("connectorDiagnostics", "session-1");
   expect(log).toHaveBeenCalledWith("debug", "connectors.diagnostics", expect.objectContaining({ connectedCount: 1 }));
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-(connector|server)/);
   await service.dispose();
 });
 

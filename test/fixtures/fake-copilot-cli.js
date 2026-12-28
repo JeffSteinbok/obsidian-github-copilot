@@ -132,9 +132,11 @@ function serve() {
 
   connection.onRequest(async (method, params) => {
     log(method);
-    if (method === "mcp.config.list") return { servers: {} };
+    if (method === "mcp.config.list") return { servers: mode === "connector-enabled"
+      ? { "example-mcp": { type: "local", command: "private-command", args: [] } } : {} };
     if (method === "session.metadata.snapshot") return { mcp3pEnabled: mode !== "connector-policy" };
-    if (method === "session.mcp.listConfigured") return { servers: [] };
+    if (method === "session.mcp.listConfigured") return { servers: mode === "connector-enabled"
+      ? [{ name: "example-mcp", enabled: true, source: "user", live: { status: "connected" } }] : [] };
     if (replayResponse) {
       const response = replayResponse(method);
       if (response?.error) throw new rpc.ResponseError(response.error.code, response.error.message);

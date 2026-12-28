@@ -756,6 +756,18 @@
   margin-top: 8px;
   white-space: pre-line;
 }
+.gcv-connector-details {
+  margin-top: 6px;
+}
+.gcv-connector-details summary {
+  cursor: pointer;
+}
+.gcv-connector-details ul {
+  max-height: 12em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  margin-block: 4px;
+}
 .gcv-settings-textarea {
   width: 100%;
   min-width: 260px;

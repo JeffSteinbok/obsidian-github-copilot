@@ -30,7 +30,7 @@ export function connectorDiagnosticsText(result: ConnectorDiagnostics): string {
   const servers = result.runtimeServerStates
     ? `${result.runtimeServers} (${Object.entries(result.runtimeServerStates).map(([state, count]) => `${state}: ${count}`).join(", ")})`
     : result.runtimeServers;
-  const mcp = result.mcpStatus === "checked"
+  const mcp = result.mcpStatus === "checked" || result.mcpStatus === "user-config"
     ? Object.entries(result.mcpServerStates ?? {}).map(([state, count]) => `${state}: ${count}`).join(", ") || "none"
     : result.mcpStatus === "error" ? "unavailable" : "open a chat first";
   return [
@@ -38,9 +38,24 @@ export function connectorDiagnosticsText(result: ConnectorDiagnostics): string {
     `Accounts: ${accounts} · Services: ${catalog}`,
     `Chat: ${result.session}${result.sessionMcpToolsAllowed === undefined ? "" : ` · MCP tools: ${result.sessionMcpToolsAllowed ? "allowed" : "not allowed"}`}`,
     result.sessionStatus === "checked" ? `Chat account: ${result.sessionAccount} · Cloud servers: ${servers}` : `Chat status: ${result.sessionStatus}`,
-    `Configured MCP servers: ${mcp}`,
+    `Configured MCP servers${result.mcpStatus === "user-config" ? " (user config)" : ""}: ${mcp}`,
     ...(result.mcpPolicyBlocked ? ["Your organization’s policy blocks third-party MCP servers."] : []),
   ].join("\n");
+}
+
+function renderServerDetails(parent: HTMLElement, title: string,
+    servers: readonly { name: string; state: string; source?: string }[] | undefined): void {
+  if (!servers) return;
+  const details = parent.createEl("details", { cls: "gcv-connector-details" });
+  details.createEl("summary", { text: `${title} (${servers.length})` });
+  if (!servers.length) {
+    details.createDiv({ text: "None reported." });
+    return;
+  }
+  const list = details.createEl("ul");
+  for (const { name, state, source } of servers) {
+    list.createEl("li", { text: `${name} — ${state}${source ? ` · ${source}` : ""}` });
+  }
 }
 
 export class CopilotVaultSettingTab extends PluginSettingTab {
@@ -244,6 +259,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     this.unsubscribeStatus?.();
     const generation = ++this.statusGeneration;
     let diagnostic = "";
+    let inventory: Pick<ConnectorDiagnostics, "mcpServers" | "cloudServers" | "mcpStatus" | "sessionStatus"> | undefined;
     let checking = false;
     let offerSignIn = false;
     let copyReady = false;
@@ -251,6 +267,14 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     const render = (state: ReturnType<typeof this.plugin.store.getState>) => {
       setting.setDesc(statusText(state));
       if (diagnostic) setting.descEl.createDiv({ cls: "gcv-connector-status", text: diagnostic });
+      renderServerDetails(setting.descEl, inventory?.mcpStatus === "user-config" ? "User-configured MCP servers" : "Configured MCP servers",
+        inventory?.mcpServers);
+      renderServerDetails(setting.descEl, "Cloud runtime servers", inventory?.cloudServers);
+      if (inventory && !inventory.cloudServers) {
+        setting.descEl.createDiv({ cls: "gcv-connector-details", text: inventory.sessionStatus === "error"
+          ? "Cloud runtime servers: Could not check this chat. Reconnect and try again."
+          : "Cloud runtime servers: Send a message in Vault mode, then check again." });
+      }
       if (offerSignIn) {
         const sequence = checkSequence;
         renderMcpSignIn(setting.descEl.createDiv(), this.plugin.service,
@@ -269,7 +293,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             await ownerWindow.navigator.clipboard.writeText(`${statusText({ ...this.plugin.store.getState(), login: undefined })}\n${diagnostic}`);
             new Notice("Copied connection status");
           } catch {
-            new Notice("Could not copy connection status. Select the text and copy it manually.");
+            new Notice("Could not copy connection status. Select the summary and copy it manually.");
           }
         }));
         setting.addButton((button) => button.setButtonText("Check MCP and connectors").onClick(async () => {
@@ -277,6 +301,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
           checking = true;
           offerSignIn = false;
           copyReady = false;
+          inventory = undefined;
           const sequence = ++checkSequence;
           diagnostic = "Checking MCP and connectors…";
           render(this.plugin.store.getState());
@@ -284,6 +309,8 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
             const result = await this.plugin.service.connectorDiagnostics();
             if (generation !== this.statusGeneration || sequence !== checkSequence) return;
             diagnostic = connectorDiagnosticsText(result);
+            inventory = { mcpServers: result.mcpServers, cloudServers: result.cloudServers,
+              mcpStatus: result.mcpStatus, sessionStatus: result.sessionStatus };
             copyReady = true;
             offerSignIn = !!result.sessionMcpToolsAllowed && !result.mcpPolicyBlocked && !!result.mcpServerStates?.["needs-auth"];
           } catch {
@@ -302,6 +329,7 @@ export class CopilotVaultSettingTab extends PluginSettingTab {
     this.unsubscribeStatus = this.plugin.store.subscribe((state, previous) => {
       if (state.connection !== previous.connection) {
         diagnostic = "";
+        inventory = undefined;
         offerSignIn = false;
         checking = false;
         copyReady = false;
