@@ -15,6 +15,8 @@ export interface ConnectorInitialization {
   warning?: string;
 }
 
+export type McpServerSource = "user" | "workspace" | "plugin" | "builtin" | "managed" | "account";
+
 export interface ConnectorDiagnostics {
   authType: string;
   discovery: "enabled" | "disabled" | "unavailable" | "error";
@@ -28,9 +30,11 @@ export interface ConnectorDiagnostics {
   sessionAccount?: "selected" | "not selected";
   runtimeServers?: number;
   runtimeServerStates?: Partial<Record<ConnectorMcpStatus, number>>;
+  cloudServers?: { name: string; state: ConnectorMcpStatus }[];
   mcpPolicyBlocked?: boolean;
   mcpStatus?: "checked" | "error" | "not-checked";
   mcpServerStates?: Record<string, number>;
+  mcpServers?: { name: string; state: string; source?: McpServerSource }[];
 }
 
 export interface SdkCommands {

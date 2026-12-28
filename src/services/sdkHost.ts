@@ -5,7 +5,7 @@ import type { ConnectorMcpStatus, CopilotClient, CopilotSession, PermissionReque
 import { readJsonLines, writeJsonLine } from "./jsonLines";
 import { execFile } from "node:child_process";
 import { failure, safeVersion, serializeError, type ErrorPhase } from "./errors";
-import { isMessage, type Call, type ConnectorDiagnostics, type ConnectorInitialization, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
+import { isMessage, type Call, type ConnectorDiagnostics, type ConnectorInitialization, type McpServerSource, type SdkCommands, type ToHost, type ToRenderer } from "./sdkProtocol";
 import { authorizationUrl, mcpPolicyBlocked, signInServers } from "./mcpAuth";
 import { AcpSession } from "./acpSession";
 
@@ -27,6 +27,12 @@ function availability(value: string) {
 function connectorState(value: ConnectorMcpStatus) {
   return ["connected", "pending", "needs_auth", "failed", "stopped", "disabled", "not_configured"].includes(value)
     ? value : "not_configured";
+}
+
+const mcpServerSources: readonly McpServerSource[] = ["user", "workspace", "plugin", "builtin", "managed", "account"];
+
+function serverName(value: string): string {
+  return typeof value === "string" && value.trim() ? value : "Unnamed server";
 }
 
 async function initializeConnectors(session: CopilotSession, mcpToolsAllowed: boolean): Promise<ConnectorInitialization> {
@@ -239,11 +245,13 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           if (mcp.status === "fulfilled") {
             const counts: Record<string, number> = {};
             const known = ["connected", "failed", "needs-auth", "pending", "disabled", "stopped", "not_configured"];
-            for (const server of mcp.value.servers) {
+            result.mcpServers = mcp.value.servers.map((server) => {
               const status = server.enabled ? server.live?.status : "disabled";
               const state = status && known.includes(status) ? status : "unobserved";
               counts[state] = (counts[state] ?? 0) + 1;
-            }
+              const { source } = server;
+              return { name: serverName(server.name), state, ...(source && mcpServerSources.includes(source) ? { source } : {}) };
+            });
             result.mcpStatus = "checked";
             result.mcpServerStates = counts;
           } else result.mcpStatus = "error";
@@ -251,15 +259,14 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           if (status.status === "fulfilled") {
             result.sessionStatus = "checked";
             result.sessionAccount = status.value.accountId ? "selected" : "not selected";
-            result.runtimeServers = status.value.runtimeServers.length;
-            if (status.value.runtimeServers.length) {
-              const counts: NonNullable<ConnectorDiagnostics["runtimeServerStates"]> = {};
-              for (const server of status.value.runtimeServers) {
-                const state = connectorState(server.status);
-                counts[state] = (counts[state] ?? 0) + 1;
-              }
-              result.runtimeServerStates = counts;
-            }
+            const counts: NonNullable<ConnectorDiagnostics["runtimeServerStates"]> = {};
+            result.cloudServers = status.value.runtimeServers.map((server) => {
+              const state = connectorState(server.status);
+              counts[state] = (counts[state] ?? 0) + 1;
+              return { name: serverName(server.connectorName), state };
+            });
+            result.runtimeServers = result.cloudServers.length;
+            if (result.runtimeServers) result.runtimeServerStates = counts;
           } else result.sessionStatus = "error";
         }
         return result;

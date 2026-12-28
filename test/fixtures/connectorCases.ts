@@ -15,7 +15,7 @@ export const connectorCases = [
   },
   {
     mode: "connector-server-failed", warning: /not ready \(failed: 1\)/,
-    diagnostics: { ...reconciled, runtimeServerStates: { failed: 1 } },
+    diagnostics: { ...reconciled, runtimeServerStates: { failed: 1 }, cloudServers: [{ name: "fake-service", state: "failed" }] },
   },
   {
     mode: "connector-policy", warning: /policy blocks third-party MCP/,
@@ -23,13 +23,13 @@ export const connectorCases = [
   },
   {
     mode: "connector-enabled", warning: undefined,
-    diagnostics: { ...reconciled, runtimeServerStates: { connected: 1 } },
+    diagnostics: { ...reconciled, runtimeServerStates: { connected: 1 }, cloudServers: [{ name: "fake-service", state: "connected" }] },
   },
 ].map(({ mode, warning, diagnostics }) => ({
   mode, warning,
   diagnostics: {
     authType: "user", catalog: "not-checked", sessionStatus: "checked", sessionMcpToolsAllowed: true,
-    sessionAccount: "not selected", runtimeServers: 0, mcpStatus: "checked", mcpServerStates: {},
+    sessionAccount: "not selected", runtimeServers: 0, cloudServers: [], mcpStatus: "checked", mcpServerStates: {}, mcpServers: [],
     ...diagnostics,
   },
 }));
