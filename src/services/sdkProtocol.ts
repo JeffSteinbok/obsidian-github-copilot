@@ -32,7 +32,7 @@ export interface ConnectorDiagnostics {
   runtimeServerStates?: Partial<Record<ConnectorMcpStatus, number>>;
   cloudServers?: { name: string; state: ConnectorMcpStatus }[];
   mcpPolicyBlocked?: boolean;
-  mcpStatus?: "checked" | "error" | "not-checked";
+  mcpStatus?: "checked" | "user-config" | "error" | "not-checked";
   mcpServerStates?: Record<string, number>;
   mcpServers?: { name: string; state: string; source?: McpServerSource }[];
 }

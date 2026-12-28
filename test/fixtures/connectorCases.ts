@@ -23,7 +23,10 @@ export const connectorCases = [
   },
   {
     mode: "connector-enabled", warning: undefined,
-    diagnostics: { ...reconciled, runtimeServerStates: { connected: 1 }, cloudServers: [{ name: "fake-service", state: "connected" }] },
+    diagnostics: {
+      ...reconciled, runtimeServerStates: { connected: 1 }, cloudServers: [{ name: "fake-service", state: "connected" }],
+      mcpServerStates: { connected: 1 }, mcpServers: [{ name: "example-mcp", state: "connected", source: "user" }],
+    },
   },
 ].map(({ mode, warning, diagnostics }) => ({
   mode, warning,

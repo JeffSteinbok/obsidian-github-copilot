@@ -198,8 +198,9 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
           authType: "unknown", discovery: "error", catalog: "not-checked",
           session: sessionId ? "error" : "no active chat", sessionStatus: "not-checked", mcpStatus: "not-checked",
         };
-        const [authResult, accountsResult] = await Promise.allSettled([
+        const [authResult, accountsResult, userConfig] = await Promise.allSettled([
           client.getAuthStatus(), client.rpc.connectors.getAccounts(),
+          sessionId ? undefined : client.rpc.mcp.config.list(),
         ]);
         if (authResult.status === "fulfilled") {
           const type = authResult.value.authType;
@@ -232,9 +233,17 @@ export function startHost({ input, output, Client, exit }: HostDependencies): vo
             }
           }
         }
-        if (sessionId && agentSessions.has(sessionId)) {
+        if (!sessionId) {
+          if (userConfig.status === "fulfilled" && userConfig.value) {
+            result.mcpServers = Object.keys(userConfig.value.servers).map((name) => ({
+              name: serverName(name), source: "user", state: "unobserved",
+            }));
+            result.mcpStatus = "user-config";
+            result.mcpServerStates = result.mcpServers.length ? { unobserved: result.mcpServers.length } : {};
+          } else result.mcpStatus = "error";
+        } else if (agentSessions.has(sessionId)) {
           result.session = "unavailable";
-        } else if (sessionId) {
+        } else {
           const session = getSession(sessionId);
           result.sessionMcpToolsAllowed = sessions.get(sessionId)?.mcpToolsAllowed;
           const [capabilities, status, mcp, policy] = await Promise.allSettled([

@@ -232,6 +232,7 @@ it("clears stale details on recheck and distinguishes checked-empty from uncheck
     ...initial, sessionStatus: "error", cloudServers: undefined,
     mcpServers: [], mcpServerStates: {},
   });
+
   const recheck = control.onClick.mock.lastCall?.[0]();
   expect(setting.descEl.querySelectorAll("details")).toHaveLength(0);
   await recheck;
@@ -241,6 +242,24 @@ it("clears stale details on recheck and distinguishes checked-empty from uncheck
 
   plugin.store.setState({ connection: "starting" });
   expect(setting.descEl.querySelectorAll("details")).toHaveLength(0);
+});
+
+it("lists user-configured MCP before a chat and explains how to see cloud runtime servers", async () => {
+  const { plugin, control, render, setting, writeText } = setup();
+  plugin.service.connectorDiagnostics.mockResolvedValueOnce({
+    authType: "user", discovery: "enabled", catalog: "checked", connectedCount: 1,
+    session: "no active chat", sessionStatus: "not-checked", mcpStatus: "user-config",
+    mcpServers: [{ name: "Sample MCP", state: "unobserved", source: "user" }], mcpServerStates: { unobserved: 1 },
+  });
+  render("Connection status");
+  await control.onClick.mock.lastCall?.[0]();
+  expect(setting.descEl.querySelector("summary")).toHaveTextContent("User-configured MCP servers (1)");
+  expect(setting.descEl.querySelector("li")).toHaveTextContent("Sample MCP — unobserved · user");
+  expect(setting.descEl).toHaveTextContent("Cloud runtime servers: Send a message in Vault mode, then check again.");
+  expect(setting.descEl.querySelector("button")).toBeNull();
+  await control.onClick.mock.calls.at(-2)?.[0]();
+  expect(writeText.mock.calls[0][0]).toContain("Configured MCP servers (user config): unobserved: 1");
+  expect(writeText.mock.calls[0][0]).not.toContain("Sample MCP");
 });
 
 it("persists settings and refreshes the session when needed", async () => {

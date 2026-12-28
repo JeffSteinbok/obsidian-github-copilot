@@ -24,7 +24,7 @@ exports.CopilotClient = class {
       return { models: [{ id: "auto" }] };
     } }, mcp: { config: { list: async () => {
       if (this.fixture === "mcp-config-error") throw Error("sensitive config error");
-      return { servers: { "private-server": { type: "local" } } };
+      return { servers: { "private-server": { type: "local", command: "sensitive command", args: ["sensitive arg"] } } };
     } } }, connectors: {
       getAccounts: async () => {
         if (this.fixture === "discovery-error") throw Error("sensitive raw error");
@@ -72,6 +72,9 @@ exports.CopilotClient = class {
         if (this.fixture === "login-error") throw Error("private details");
         return {};
       } }, listConfigured: async () => {
+        if (this.fixture === "connector-enabled") return { servers: [
+          { name: "example-mcp", enabled: true, source: "user", live: { status: "connected" } },
+        ] };
         if (this.fixture.startsWith("connector-")) return { servers: [] };
         if (this.fixture === "mcp-status-error") throw Error("private diagnostic error");
         return { servers: [
@@ -239,11 +242,12 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     await host.call("close", "old-session");
   });
 
-  it("reports only the selected display fields for the active session, and no lists without a chat", async () => {
+  it("reports only display fields from user configuration without a chat and effective configuration with one", async () => {
     await host.call("connect", { cliPath: "fixture" });
     expect(await host.call("connectorDiagnostics")).toEqual({
       authType: "user", discovery: "enabled", accountCount: 1, matchingAccounts: 1,
-      catalog: "checked", connectedCount: 1, session: "no active chat", sessionStatus: "not-checked", mcpStatus: "not-checked",
+      catalog: "checked", connectedCount: 1, session: "no active chat", sessionStatus: "not-checked", mcpStatus: "user-config",
+      mcpServers: [{ name: "private-server", state: "unobserved", source: "user" }], mcpServerStates: { unobserved: 1 },
     });
     const session = await host.call("open", {}, []);
     expect(await host.call("connectorDiagnostics", session)).toEqual({
@@ -292,6 +296,10 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
 
   it("does not start a session if user MCP configuration cannot be disabled", async () => {
     await host.call("connect", { cliPath: "mcp-config-error" });
+    const diagnostics = await host.call("connectorDiagnostics");
+    expect(diagnostics).toMatchObject({ session: "no active chat", mcpStatus: "error" });
+    expect(diagnostics).not.toHaveProperty("mcpServers");
+    expect(JSON.stringify(diagnostics)).not.toContain("sensitive");
     await expect(host.call("open", {}, [])).rejects.toThrow();
   });
 
@@ -334,7 +342,7 @@ describe.each(["bundled child", "in process"])("SDK host %s", (transport) => {
     await host.call("connect", { cliPath: fixture });
     const result = await host.call("connectorDiagnostics");
     expect(result).toMatchObject(expected);
-    expect(JSON.stringify(result)).not.toMatch(/sensitive|private/);
+    expect(JSON.stringify(result)).not.toMatch(/sensitive|private-(?!server)/);
   });
 
   it.each([

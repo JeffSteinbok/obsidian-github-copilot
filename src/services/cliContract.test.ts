@@ -372,6 +372,19 @@ it.each(connectorCases)("initializes and diagnoses $mode through the real SDK", 
   vi.stubEnv("COPILOT_HOME", join(directory, "copilot"));
   const { service, store } = await create(mode, { managedConnectors: true, loadUserConfig: true });
   await service.connect();
+  if (mode === "connector-enabled") {
+    const snapshot = await service.connectorDiagnostics();
+    expect(snapshot).toMatchObject({
+      session: "no active chat", mcpStatus: "user-config", mcpServerStates: { unobserved: 1 },
+      mcpServers: [{ name: "example-mcp", state: "unobserved", source: "user" }],
+    });
+    expect(snapshot).not.toHaveProperty("cloudServers");
+    expect(JSON.stringify(snapshot)).not.toContain("private-command");
+    const beforeChat = await recordedEvents();
+    expect(beforeChat).toContain("mcp.config.list");
+    expect(beforeChat).not.toContain("session.create");
+    expect(beforeChat).not.toContain("session.send");
+  }
   await service.send("Hello");
   await vi.waitFor(() => expect(store.getState().busy).toBe(false));
   const notices = store.getState().messages.filter(({ role }) => role === "notice").map(({ content }) => content);
