@@ -37,12 +37,12 @@
   "author": "jeffstei",
   "license": "MIT",
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.15.0",
+    "@agentclientprotocol/sdk": "2.16.1",
     "@microsoft/copilot-sdk": "2.0.16",
     "@modelcontextprotocol/sdk": "1.32.3",
-    "dompurify": "^3.5.1",
-    "marked": "18.4.2",
-    "zustand": "^5.0.3"
+    "dompurify": "^3.5.2",
+    "marked": "18.4.4",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
